@@ -1,0 +1,2 @@
+# zfoldersize uses only the Python standard library (including tkinter).
+# No third-party packages are required.

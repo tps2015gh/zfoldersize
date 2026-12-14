@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zfoldersize"
+version = "1.0.0"
+description = "Easy disk/folder size explorer with HTML reports and what-if delete/move planning"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "zfoldersize contributors" }]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Topic :: Utilities",
+]
+
+[project.scripts]
+zfoldersize = "zfoldersize.__main__:main"
+
+[tool.setuptools]
+packages = ["zfoldersize"]

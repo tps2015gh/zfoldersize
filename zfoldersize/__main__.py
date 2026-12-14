@@ -1,0 +1,147 @@
+"""Command line entry point for zfoldersize.
+
+Examples::
+
+    python -m zfoldersize                         # launch the GUI
+    python -m zfoldersize gui "E:\\Photos"
+    python -m zfoldersize scan "E:\\Photos" -o report.html
+    python -m zfoldersize scan "E:\\Photos" --mark-largest 10 --action delete --csv plan.csv
+    python -m zfoldersize apply plan.json          # dry run
+    python -m zfoldersize apply plan.json --execute
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from typing import List, Optional
+
+from . import __version__
+from .html_report import write_html
+from .model import DiskUsage
+from .planner import Plan, execute_plan
+from .scanner import scan_tree
+from .utils import human_size
+
+
+def _progress(path: str, dirs: int, files: int, _bytes: int) -> None:
+    print(f"\rScanned {dirs:,} folders / {files:,} files — {path[:70]}", end="", flush=True)
+
+
+def _cmd_gui(args: argparse.Namespace) -> int:
+    from .app import run
+
+    run(args.root or "")
+    return 0
+
+
+def _cmd_scan(args: argparse.Namespace) -> int:
+    root = os.path.abspath(os.path.expanduser(args.root))
+    if args.quiet:
+        progress = None
+    else:
+        progress = _progress
+    result = scan_tree(root, follow_symlinks=args.follow_symlinks, progress=progress)
+    if not args.quiet:
+        print()
+    stats = result.stats
+    print(f"Root:  {stats.root}")
+    print(f"Size:  {human_size(stats.total_size)}")
+    print(f"Items: {stats.file_count:,} files, {stats.dir_count:,} folders")
+    print(f"Time:  {stats.elapsed_seconds:.2f}s")
+    if stats.errors:
+        print(f"Note:  {len(stats.errors):,} unreadable item(s)")
+
+    plan = Plan(scan_root=root)
+    if args.mark_largest:
+        dirs = [n for n in result.root_node.iter_dirs() if n.path != stats.root]
+        dirs.sort(key=lambda n: -n.size)
+        if args.action == "delete":
+            for node in dirs[: args.mark_largest]:
+                plan.add_delete(node.path, node.size, node.kind)
+        else:
+            target = os.path.abspath(os.path.expanduser(args.target or ""))
+            if not args.target:
+                print("ERROR: --action move requires --target", file=sys.stderr)
+                return 2
+            group_name = args.group or "CLI target"
+            plan.add_group(group_name, target)
+            for node in dirs[: args.mark_largest]:
+                plan.add_move(node.path, group_name, node.size, node.kind)
+        print(f"Plan:  {len(plan.items):,} item(s), {human_size(plan.total_size)} marked")
+
+    try:
+        disk = DiskUsage.for_path(root)
+    except OSError:
+        disk = None
+
+    if args.html:
+        print(f"HTML:  {write_html(args.html, result, plan=plan, disk=disk)}")
+    if args.json:
+        print(f"JSON:  {plan.save_json(args.json, disk, stats.__dict__)}")
+    if args.csv:
+        print(f"CSV:   {plan.save_csv(args.csv)}")
+    if args.ps1:
+        print(f"PS1:   {plan.save_powershell(args.ps1)}")
+    return 0
+
+
+def _cmd_apply(args: argparse.Namespace) -> int:
+    def log(message: str) -> None:
+        print(message)
+
+    result = execute_plan(args.manifest, execute=args.execute, log=log)
+    return 0 if not result["failed"] else 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="zfoldersize",
+        description="Easy disk/folder size explorer with HTML reports and delete/move planning.",
+    )
+    parser.add_argument("--version", action="version", version=f"zfoldersize {__version__}")
+    sub = parser.add_subparsers(dest="command")
+
+    gui = sub.add_parser("gui", help="launch the graphical interface")
+    gui.add_argument("root", nargs="?", default="", help="optional root folder to scan")
+    gui.set_defaults(func=_cmd_gui)
+
+    scan = sub.add_parser("scan", help="scan a folder and generate reports")
+    scan.add_argument("root", help="folder to scan")
+    scan.add_argument("-o", "--html", help="write an HTML report to this file")
+    scan.add_argument("--json", help="write a JSON plan manifest")
+    scan.add_argument("--csv", help="write a CSV plan list")
+    scan.add_argument("--ps1", help="write a PowerShell plan (dry-run by default)")
+    scan.add_argument("--mark-largest", type=int, metavar="N",
+                      help="mark the N largest subfolders as a plan")
+    scan.add_argument("--action", choices=("delete", "move"), default="delete")
+    scan.add_argument("--group", help="group name for --action move")
+    scan.add_argument("--target", help="target folder for --action move")
+    scan.add_argument("--follow-symlinks", action="store_true")
+    scan.add_argument("--quiet", action="store_true")
+    scan.set_defaults(func=_cmd_scan)
+
+    apply_cmd = sub.add_parser("apply", help="apply a saved JSON or CSV plan")
+    apply_cmd.add_argument("manifest", help="path to a saved plan (.json or .csv)")
+    apply_cmd.add_argument("--execute", action="store_true",
+                           help="actually delete/move (without this: dry run only)")
+    apply_cmd.set_defaults(func=_cmd_apply)
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    commands = {"gui", "scan", "apply", "-h", "--help", "--version"}
+    if not argv:
+        argv = ["gui"]
+    elif argv[0] not in commands and not argv[0].startswith("-"):
+        # Convenience: `py main.py <folder>` / `zfoldersize <folder>` means GUI.
+        argv = ["gui"] + argv
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
