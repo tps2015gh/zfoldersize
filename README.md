@@ -7,7 +7,7 @@
 
 **Repository:** https://github.com/tps2015gh/zfoldersize
 
-**Documentation:** [GUI guide — every button, English](docs/GUI_GUIDE.md) · [คู่มือ GUI ฉบับภาษาไทย — ปุ่มทุกปุ่ม](docs/GUI_GUIDE_TH.md)
+**Documentation:** [GUI guide — every button, English](docs/GUI_GUIDE.md) · [คู่มือ GUI ฉบับภาษาไทย](docs/GUI_GUIDE_TH.md) · [Understanding CI / All workflows](docs/CI_WORKFLOWS.md)
 
 An easy-to-use disk & folder size explorer — like `du` on Linux, but with a
 friendly GUI, a drill-down HTML report, and a safe **what-if** delete/move

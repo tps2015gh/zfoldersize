@@ -12,7 +12,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python-version: ["3.9", "3.12"]
+        python-version: ["3.10", "3.12"]
+        include:
+          # Python 3.9 is no longer available on the newest Ubuntu image,
+          # so the minimum supported version is checked on Windows instead.
+          - os: windows-latest
+            python-version: "3.9"
 
     steps:
       - name: Checkout repository

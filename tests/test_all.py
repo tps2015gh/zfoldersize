@@ -11,7 +11,7 @@ from zfoldersize.html_report import generate_html
 from zfoldersize.model import DiskUsage
 from zfoldersize.planner import Plan, PlanError, execute_plan, load_plan, preflight_plan
 from zfoldersize.scanner import scan_tree
-from zfoldersize.utils import human_size
+from zfoldersize.utils import drive_of, human_size
 
 
 def write_file(path: Path, size: int) -> None:
@@ -162,7 +162,7 @@ class PlannerTests(unittest.TestCase):
         sim = plan.simulate()
         self.assertEqual(sim.delete_bytes, 1000)
         self.assertEqual(sim.delete_count, 1)
-        self.assertEqual(sim.net_for_drive(os.path.splitdrive(str(self.root))[0]), 1000)
+        self.assertEqual(sim.net_for_drive(drive_of(str(self.root))), 1000)
 
     def test_dry_run_does_not_delete(self):
         target = self.root / "big.bin"
