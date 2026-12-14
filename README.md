@@ -1,5 +1,12 @@
 # zfoldersize
 
+[![Tests](https://github.com/tps2015gh/zfoldersize/actions/workflows/tests.yml/badge.svg)](https://github.com/tps2015gh/zfoldersize/actions/workflows/tests.yml)
+[![Release](https://img.shields.io/github/v/release/tps2015gh/zfoldersize)](https://github.com/tps2015gh/zfoldersize/releases)
+[![Python](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+**Repository:** https://github.com/tps2015gh/zfoldersize
+
 An easy-to-use disk & folder size explorer — like `du` on Linux, but with a
 friendly GUI, a drill-down HTML report, and a safe **what-if** delete/move
 planner.
