@@ -280,12 +280,59 @@ zfoldersize gui
 py main.py
 ```
 
-1. เลือกโฟลเดอร์_root แล้วกด **Scan**
+1. เลือกโฟลเดอร์ root แล้วกด **Scan**
 2. คลิกขวาที่โฟลเดอร์ → **Mark for Delete** หรือ **Mark for Move**
    (ต้องสร้างกลุ่มพร้อม **target** ก่อนสำหรับการย้าย)
-3. ดู **Live disk dashboard** เพื่อเห็นพื้นที่ว่างจริงและพื้นที่_after plan_
+3. ดู **Live disk dashboard** เพื่อเห็นพื้นที่ว่างจริงและพื้นที่หลังแผน
 4. กด `Ctrl+H` เพื่อส่งออก HTML report หรือส่งออก plan เป็น JSON/CSV/PowerShell
 5. การกด mark เป็นเพียงการจำลอง — ไม่มีการลบไฟล์จนกว่าจะรัน plan ด้วย `--execute`
+
+---
+
+## AI model & note from the assistant
+
+This project was built with assistance from **Hy4 flash** — provider `opencode-go`,
+model id `hy4-flash` — running inside OpenCode on 2026-12-14.
+
+### My honest opinion
+
+**What I like**
+
+- The separation is clean: `scanner.py` only measures, `planner.py` only plans,
+  `html_report.py` only renders, and `app.py` only presents. That makes each part
+  easy to test and safe to change.
+- Marking is simulation by default. A user has to export or explicitly click
+  **Apply now…** twice before anything is deleted or moved. For a tool that
+  touches real files, that is the right default.
+- The preflight/dry-run check catches the everyday failure modes: missing
+  sources, unwritable targets, locked files, and "the destination already
+  exists" cases. MERGE mode solves the latter without destroying extra files.
+- Standard library only. No `pip install`, no virtualenv, no dependency
+  headaches — important for a utility people may run on a work PC.
+
+**Honest limitations**
+
+- Sizes are logical file sizes. Hard links can be counted more than once, and
+  sparse/compressed files will not match what Windows Explorer reports.
+- The preflight probes up to 5,000 items per folder, then reports a note. A
+  very large tree is sampled, not exhaustively checked for locks.
+- tkinter is functional rather than beautiful, and the tree uses lazy loading,
+  so re-sorting rebuilds the visible rows.
+- Applying a plan is permanent — there is no undo or recycle-bin step. The
+  dry run is the safety net, not the apply itself.
+
+**What I would add next**
+
+1. A recycle-bin option on Windows instead of permanent deletion.
+2. A saved "scan snapshot" (JSON) so reports can be compared across time to
+   show what grew.
+3. Hash-based diff for MERGE mode, optional for small files, to catch changes
+   that size+mtime misses.
+4. A small settings file for default target groups and refresh interval.
+
+I would use this tool myself for the boring but important job of finding out
+why a drive is full — especially the HTML report, which is easy to hand to
+someone else.
 
 ---
 
