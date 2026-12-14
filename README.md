@@ -7,6 +7,8 @@
 
 **Repository:** https://github.com/tps2015gh/zfoldersize
 
+**Documentation:** [GUI guide — every button, English](docs/GUI_GUIDE.md) · [คู่มือ GUI ฉบับภาษาไทย — ปุ่มทุกปุ่ม](docs/GUI_GUIDE_TH.md)
+
 An easy-to-use disk & folder size explorer — like `du` on Linux, but with a
 friendly GUI, a drill-down HTML report, and a safe **what-if** delete/move
 planner.
@@ -247,6 +249,11 @@ zfoldersize/
 │   └── utils.py             # formatting helpers
 ├── tests/
 │   └── test_all.py          # unittest suite (no third-party deps)
+├── docs/
+│   ├── GUI_GUIDE.md         # every button/tab, English
+│   └── GUI_GUIDE_TH.md      # every button/tab, Thai
+├── .github/workflows/
+│   └── tests.yml            # CI on push/PR
 ├── requirements.txt         # stdlib only
 ├── pyproject.toml           # optional editable install
 └── LICENSE
