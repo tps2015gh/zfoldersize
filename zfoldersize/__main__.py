@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 from typing import List, Optional
 
 from . import __version__
@@ -25,15 +26,34 @@ from .scanner import scan_tree
 from .utils import human_size
 
 
-def _progress(path: str, dirs: int, files: int, _bytes: int) -> None:
-    text = f"\rScanned {dirs:,} folders / {files:,} files — {path[:70]}"
+_progress_last_log = 0.0
+
+
+def _progress(path: str, dirs: int, files: int, total_bytes: int) -> None:
+    """Compact, low-overhead scan progress.
+
+    Only a short ASCII line is written (no current path) so a long scan stays
+    readable and fast. On a terminal it updates in place; when output is
+    redirected it writes a line at most every 5 seconds to avoid giant logs.
+    """
+    global _progress_last_log
+    text = f"\rScanned {dirs:,} folders / {files:,} files / {human_size(total_bytes)}"
+    try:
+        interactive = sys.stdout.isatty()
+    except Exception:  # noqa: BLE001 - unusual/captured streams
+        interactive = False
+    if not interactive:
+        now = time.monotonic()
+        if now - _progress_last_log < 5.0:
+            return
+        _progress_last_log = now
+        text = text.lstrip("\r") + "\n"
     try:
         print(text, end="", flush=True)
     except UnicodeEncodeError:
         # Legacy Windows consoles (e.g. cp1252) cannot encode non-ASCII
-        # paths; fall back to ASCII instead of aborting the scan.
-        safe = text.encode("ascii", "replace").decode("ascii")
-        print(safe, end="", flush=True)
+        # characters; fall back to ASCII instead of aborting the scan.
+        print(text.encode("ascii", "replace").decode("ascii"), end="", flush=True)
 
 
 def _cmd_gui(args: argparse.Namespace) -> int:
