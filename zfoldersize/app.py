@@ -218,6 +218,23 @@ class FolderSizeApp(tk.Tk):
         ttk.Label(top, textvariable=self.plan_summary_var, font=("Segoe UI", 10, "bold")).pack(
             side="left"
         )
+        # Big, obvious action button: this permanently deletes/moves.
+        self.apply_now_btn = tk.Button(
+            top,
+            text="▶  APPLY NOW…",
+            command=self.apply_current_plan,
+            bg="#c93446",
+            fg="white",
+            activebackground="#9f2434",
+            activeforeground="white",
+            font=("Segoe UI", 12, "bold"),
+            padx=22,
+            pady=9,
+            relief="raised",
+            bd=3,
+            cursor="hand2",
+        )
+        self.apply_now_btn.pack(side="right", padx=(10, 2))
         self.dryrun_btn = ttk.Button(top, text="Dry run check", command=self.start_preflight)
         self.dryrun_btn.pack(side="right", padx=4)
         ttk.Button(top, text="Import…", command=self.import_plan).pack(side="right", padx=4)
@@ -227,10 +244,21 @@ class FolderSizeApp(tk.Tk):
         ttk.Button(top, text="Set MERGE", command=self.set_merge_selected).pack(
             side="right", padx=4
         )
-        self.apply_now_btn = ttk.Button(top, text="Apply now…", command=self.apply_current_plan)
-        self.apply_now_btn.pack(side="right", padx=4)
         ttk.Button(top, text="Remove selected", command=self.remove_from_plan).pack(side="right", padx=4)
         ttk.Button(top, text="Clear all", command=self.clear_plan).pack(side="right", padx=4)
+
+        # Visible progress for the actual move/delete run (besides the status bar).
+        prog = ttk.Frame(self.plan_tab)
+        prog.pack(fill="x", pady=(8, 0))
+        self.apply_status_var = tk.StringVar(value="Apply progress: idle")
+        ttk.Label(prog, textvariable=self.apply_status_var, font=("Segoe UI", 9, "bold")).pack(
+            side="left", padx=(0, 8)
+        )
+        self.apply_tab_var = tk.IntVar(value=0)
+        self.apply_tab_bar = ttk.Progressbar(
+            prog, mode="determinate", maximum=1, variable=self.apply_tab_var
+        )
+        self.apply_tab_bar.pack(side="left", fill="x", expand=True)
 
         body = ttk.Frame(self.plan_tab)
         body.pack(fill="both", expand=True, pady=(8, 0))
@@ -430,7 +458,6 @@ class FolderSizeApp(tk.Tk):
                     messagebox.showerror("Scan failed", message[1])
                 elif kind == "pre_progress":
                     _, path, checked = message
-                    self.check_progress.configure(mode="determinate")
                     self.check_status_var.set(
                         f"Checking… {checked:,} items — {short_path(path, 62)}"
                     )
@@ -444,8 +471,14 @@ class FolderSizeApp(tk.Tk):
                     self._set_status(message[1][:130])
                 elif kind == "apply_progress":
                     _, done, total, path = message
-                    self.apply_bar.configure(maximum=max(total, 1))
+                    maximum = max(total, 1)
+                    self.apply_bar.configure(maximum=maximum)
+                    self.apply_tab_bar.configure(maximum=maximum)
                     self.apply_var.set(done)
+                    self.apply_tab_var.set(done)
+                    self.apply_status_var.set(
+                        f"Applying {done}/{total} — {short_path(path, 80)}"
+                    )
                     self._set_status(f"Applying {done}/{total}: {short_path(path, 74)}")
                 elif kind == "apply_done":
                     self._finish_apply(message[1], message[2])
@@ -499,7 +532,8 @@ class FolderSizeApp(tk.Tk):
         self.check_text.configure(state="normal")
         self.check_text.delete("1.0", "end")
         self.check_text.configure(state="disabled")
-        self.check_progress.configure(mode="determinate", maximum=100, value=0)
+        self.check_progress.configure(mode="indeterminate", value=0)
+        self.check_progress.start(12)
         self.check_status_var.set("Starting dry run check…")
         self._set_status("Dry run: checking paths, locks and differences…")
 
@@ -520,7 +554,7 @@ class FolderSizeApp(tk.Tk):
         self.check_btn.configure(state="normal")
         self.dryrun_btn.configure(state="normal")
         self.check_progress.stop()
-        self.check_progress.configure(value=100 if result is not None else 0)
+        self.check_progress.configure(mode="determinate", value=100 if result is not None else 0)
         if result is not None:
             self.last_preflight = result
             self._show_preflight(result)
@@ -724,6 +758,10 @@ class FolderSizeApp(tk.Tk):
             button.configure(state="disabled")
         self.apply_var.set(0)
         self.apply_bar.configure(maximum=max(expected_count, 1))
+        self.apply_tab_var.set(0)
+        self.apply_tab_bar.configure(maximum=max(expected_count, 1))
+        self.apply_status_var.set(f"Applying 0/{expected_count} — starting…")
+        self._set_status(f"Applying 0/{expected_count}…")
         self._append_check(f"\n=== APPLYING {manifest} ===\n", "head")
 
         def worker() -> None:
@@ -747,8 +785,15 @@ class FolderSizeApp(tk.Tk):
         for button in (self.scan_btn, self.apply_now_btn, self.dryrun_btn, self.check_btn):
             button.configure(state="normal")
         if result is None:
+            self.apply_status_var.set("Apply failed — see the Check / dry run tab.")
             return
-        self.apply_var.set(result["deleted"] + result["moved"])
+        processed = result["deleted"] + result["moved"] + result["failed"]
+        self.apply_var.set(processed)
+        self.apply_tab_var.set(processed)
+        self.apply_status_var.set(
+            f"Done: deleted {result['deleted']} · moved {result['moved']} "
+            f"· failed {result['failed']}"
+        )
         messagebox.showinfo(
             "Plan applied",
             f"deleted={result['deleted']}  moved={result['moved']}  "
