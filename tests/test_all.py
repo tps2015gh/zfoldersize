@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -137,6 +138,25 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(result["failed"], 0)
         self.assertFalse(source.exists())
         self.assertTrue(destination.exists())
+
+    def test_powershell_export_parses(self):
+        plan = Plan()
+        plan.add_delete(str(self.root / "big.bin"), 1000)
+        plan.add_group("Archive", str(self.root / "target"))
+        plan.add_move(str(self.root / "target"), "Archive", 1000)
+        ps_path = self.root / "plan-parse.ps1"
+        plan.save_powershell(str(ps_path))
+        text = ps_path.read_text(encoding="utf-8-sig")
+        self.assertNotIn(",\n)", text)
+        if os.name == "nt" and shutil.which("powershell"):
+            quoted = str(ps_path).replace("'", "''")
+            check = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "$null = [scriptblock]::Create((Get-Content -Raw "
+                 f"-LiteralPath '{quoted}'))"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(check.returncode, 0, check.stderr)
 
     def test_csv_import_and_generic_loader(self):
         plan = Plan(scan_root=str(self.root))

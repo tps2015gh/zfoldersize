@@ -300,15 +300,19 @@ class Plan:
             "",
             "$ops = @(",
         ]
+        op_lines = []
         for item in self.items.values():
             ps_path = str(item.path).replace("'", "''")
             ps_target = str(item.target or "").replace("'", "''")
             group = str(item.group or "").replace("'", "''")
-            lines.append(
+            op_lines.append(
                 "    [pscustomobject]@{"
                 f"Action='{item.action}'; Path='{ps_path}'; Target='{ps_target}'; "
-                f"Group='{group}'; Size={int(item.size)}; Human='{human_size(item.size)}'}},"
+                f"Group='{group}'; Size={int(item.size)}; Human='{human_size(item.size)}'}}"
             )
+        # PowerShell does not allow a trailing comma before the closing ")"
+        # of @(...): commas separate elements only (parse error in 5.1).
+        lines.append(",\n".join(op_lines))
         lines += [
             ")",
             "",
