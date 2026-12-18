@@ -76,6 +76,9 @@ py -m zfoldersize scan "E:\Photos" --mark-largest 10 --action delete --csv plan.
 rem Same, but move them into a named group (target is required)
 py -m zfoldersize scan "E:\Photos" --mark-largest 10 --action move --group Archive --target "E:\Archive" --json plan.json
 
+rem Check which plan files/folders still exist (exit code 1 if any are missing)
+py -m zfoldersize check plan.json
+
 rem Preview a saved plan (dry run, changes nothing)
 py -m zfoldersize apply plan.json
 

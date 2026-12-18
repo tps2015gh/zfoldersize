@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Callable, Dict, Iterable, List, Optional
 
 from .model import DiskUsage, MoveGroup, PlanItem, Simulation
-from .utils import drive_of, human_size, now_iso
+from .utils import drive_of, human_size, now_iso, win_long_path
 
 LogCallback = Callable[[str], None]
 
@@ -154,7 +154,7 @@ class Plan:
         """Return a list of human readable problems (empty means OK)."""
         problems: List[str] = []
         for item in self.items.values():
-            if not os.path.exists(item.path):
+            if not os.path.exists(win_long_path(item.path)):
                 problems.append(f"Missing path: {item.path}")
             if item.action == "move":
                 if not (item.target or "").strip():
@@ -337,11 +337,47 @@ class Plan:
             "    }",
             "}",
             "",
-            'Write-Host "Done. Planned bytes: {0:N0}" -f ' + str(int(self.total_size)),
+            # The format expression must be parenthesized; otherwise
+            # PowerShell binds -f to Write-Host's -ForegroundColor parameter.
+            'Write-Host ("Done. Planned bytes: {0:N0}" -f '
+            + str(int(self.total_size)) + ")",
         ]
         with open(path, "w", encoding="utf-8-sig", newline="\r\n") as handle:
             handle.write("\n".join(lines))
         return path
+
+
+@dataclass
+class PathStatus:
+    """Existence result for one file/folder listed in a plan."""
+
+    path: str
+    action: str
+    kind: str = "folder"
+    exists: bool = False
+    is_dir: bool = False
+
+
+def check_plan_paths(plan: Plan) -> List[PathStatus]:
+    """Report whether every file/folder listed in *plan* still exists.
+
+    A quick existence check only: it does not probe locks, writability or
+    destination diffs (use :func:`preflight_plan` for the full dry run).
+    """
+    statuses: List[PathStatus] = []
+    for item in plan.items.values():
+        probe = win_long_path(item.path)
+        exists = os.path.exists(probe)
+        statuses.append(
+            PathStatus(
+                path=item.path,
+                action=item.action,
+                kind=item.kind,
+                exists=exists,
+                is_dir=os.path.isdir(probe) if exists else False,
+            )
+        )
+    return statuses
 
 
 MAX_SAMPLES = 20
@@ -540,7 +576,7 @@ def preflight_plan(
     for item in plan.items.values():
         check = CheckItem(path=item.path, action=item.action, size=item.size,
                           target=item.target or "")
-        check.exists = os.path.exists(item.path)
+        check.exists = os.path.exists(win_long_path(item.path))
         if not check.exists:
             check.problems.append("Source path does not exist")
             result.items.append(check)

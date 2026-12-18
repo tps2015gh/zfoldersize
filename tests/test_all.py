@@ -1,5 +1,6 @@
 """Stdlib-only tests: run with ``python -m unittest discover -s tests -v``."""
 
+import contextlib
 import io
 import json
 import os
@@ -13,7 +14,14 @@ from pathlib import Path
 
 from zfoldersize.html_report import generate_html
 from zfoldersize.model import DiskUsage
-from zfoldersize.planner import Plan, PlanError, execute_plan, load_plan, preflight_plan
+from zfoldersize.planner import (
+    Plan,
+    PlanError,
+    check_plan_paths,
+    execute_plan,
+    load_plan,
+    preflight_plan,
+)
 from zfoldersize.scanner import scan_tree
 from zfoldersize.utils import drive_of, human_size, win_long_path
 
@@ -157,6 +165,14 @@ class PlannerTests(unittest.TestCase):
                 capture_output=True, text=True,
             )
             self.assertEqual(check.returncode, 0, check.stderr)
+            # Dry-run execution must also reach the final summary line.
+            run = subprocess.run(
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-File", str(ps_path)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("Done. Planned bytes", run.stdout)
 
     def test_csv_import_and_generic_loader(self):
         plan = Plan(scan_root=str(self.root))
@@ -255,6 +271,48 @@ class PreflightTests(unittest.TestCase):
             execute_plan(str(manifest), progress=lambda d, t, p: calls.append((d, t, p)))
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0][:2], (1, 1))
+
+
+class PlanPathCheckTests(unittest.TestCase):
+    def test_check_plan_paths_reports_existing_and_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            keep = root / "keep.bin"
+            write_file(keep, 10)
+            plan = Plan()
+            plan.add_delete(str(keep), 10)
+            plan.add_delete(str(root / "gone.bin"), 20)
+            statuses = {s.path: s for s in check_plan_paths(plan)}
+            self.assertTrue(statuses[str(keep)].exists)
+            self.assertFalse(statuses[str(root / "gone.bin")].exists)
+
+    def test_cli_check_command_exit_codes(self):
+        from zfoldersize.__main__ import main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            keep = root / "keep.bin"
+            write_file(keep, 10)
+            plan = Plan()
+            plan.add_delete(str(keep), 10)
+            plan.add_delete(str(root / "gone.bin"), 20)
+            manifest = root / "paths.json"
+            plan.save_json(str(manifest))
+
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = main(["check", str(manifest)])
+            self.assertEqual(code, 1)
+            self.assertIn("MISSING", out.getvalue())
+            self.assertIn("1 exist, 1 missing", out.getvalue())
+
+            plan.remove(str(root / "gone.bin"))
+            plan.save_json(str(manifest))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = main(["check", str(manifest)])
+            self.assertEqual(code, 0)
+            self.assertIn("1 exist, 0 missing", out.getvalue())
 
 
 class HtmlTests(unittest.TestCase):

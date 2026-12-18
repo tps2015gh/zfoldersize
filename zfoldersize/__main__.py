@@ -21,7 +21,7 @@ from typing import List, Optional
 from . import __version__
 from .html_report import write_html
 from .model import DiskUsage
-from .planner import Plan, execute_plan
+from .planner import Plan, check_plan_paths, execute_plan, load_plan
 from .scanner import scan_tree
 from .utils import human_size
 
@@ -122,6 +122,25 @@ def _cmd_apply(args: argparse.Namespace) -> int:
     return 0 if not result["failed"] else 1
 
 
+def _cmd_check(args: argparse.Namespace) -> int:
+    """List which files/folders in a saved plan still exist."""
+    try:
+        plan = load_plan(args.manifest)
+    except Exception as exc:  # noqa: BLE001 - report friendly error
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    statuses = check_plan_paths(plan)
+    missing = [status for status in statuses if not status.exists]
+    for number, status in enumerate(statuses, start=1):
+        state = "EXISTS " if status.exists else "MISSING"
+        print(f"{number:>3}. {state}  {status.action.upper():<6}  {status.path}")
+    print(
+        f"Checked {len(statuses):,} item(s): "
+        f"{len(statuses) - len(missing):,} exist, {len(missing):,} missing."
+    )
+    return 1 if missing else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="zfoldersize",
@@ -154,6 +173,12 @@ def build_parser() -> argparse.ArgumentParser:
     apply_cmd.add_argument("--execute", action="store_true",
                            help="actually delete/move (without this: dry run only)")
     apply_cmd.set_defaults(func=_cmd_apply)
+
+    check_cmd = sub.add_parser(
+        "check", help="check whether files/folders in a saved plan still exist"
+    )
+    check_cmd.add_argument("manifest", help="path to a saved plan (.json or .csv)")
+    check_cmd.set_defaults(func=_cmd_check)
     return parser
 
 
@@ -167,7 +192,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         except (AttributeError, ValueError):
             pass
     argv = list(sys.argv[1:] if argv is None else argv)
-    commands = {"gui", "scan", "apply", "-h", "--help", "--version"}
+    commands = {"gui", "scan", "apply", "check", "-h", "--help", "--version"}
     if not argv:
         argv = ["gui"]
     elif argv[0] not in commands and not argv[0].startswith("-"):
