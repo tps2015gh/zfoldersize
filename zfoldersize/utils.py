@@ -54,6 +54,28 @@ def drive_of(path: str) -> str:
     return drive.upper() if os.name == "nt" else drive
 
 
+def win_long_path(path: str) -> str:
+    """Return a Windows extended-length path (``\\\\?\\...``) when needed.
+
+    Windows file APIs fail on paths longer than 260 characters unless the
+    path carries the ``\\\\?\\`` prefix (or long-path support is enabled for
+    the system). The prefix disables normalisation, so the path is made
+    absolute first and only prefixed when it approaches or exceeds MAX_PATH.
+    Non-Windows paths and paths that already have the prefix are unchanged.
+    """
+    if os.name != "nt":
+        return path
+    text = str(path)
+    if text.startswith("\\\\?\\"):
+        return text
+    abs_path = os.path.abspath(os.path.expanduser(text))
+    if len(abs_path) < 248:
+        return abs_path
+    if abs_path.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + abs_path[2:]
+    return "\\\\?\\" + abs_path
+
+
 def short_path(path: str, max_len: int = 70) -> str:
     """Shorten a path from the middle so it fits in a UI column."""
     path = str(path)

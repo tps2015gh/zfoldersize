@@ -9,7 +9,7 @@ import time
 from typing import Callable, Optional, Sequence, Set, Tuple
 
 from .model import Node, ScanResult, ScanStats
-from .utils import now_iso
+from .utils import now_iso, win_long_path
 
 ProgressCallback = Callable[[str, int, int, int], None]
 CancelCallback = Callable[[], bool]
@@ -30,7 +30,19 @@ class ScanCancelled(Exception):
 
 def _safe_stat(path: str, follow_symlinks: bool) -> Optional[os.stat_result]:
     try:
-        return os.stat(path, follow_symlinks=follow_symlinks)
+        return os.stat(win_long_path(path), follow_symlinks=follow_symlinks)
+    except (OSError, ValueError):
+        return None
+
+
+def _entry_stat(entry: os.DirEntry, follow_symlinks: bool) -> Optional[os.stat_result]:
+    """Stat a scandir entry without rebuilding its full path.
+
+    ``DirEntry.stat`` uses the directory handle on Windows, so it also works
+    for paths longer than MAX_PATH (260 characters).
+    """
+    try:
+        return entry.stat(follow_symlinks=follow_symlinks)
     except (OSError, ValueError):
         return None
 
@@ -80,6 +92,8 @@ def scan_tree(
     def build(path: str, parent: Optional[Node], depth: int) -> Node:
         check_cancel()
         name = os.path.basename(path.rstrip(os.sep)) or path
+        # Use os.stat (not DirEntry.stat) for folders: on Windows the cached
+        # entry stat reports st_ino == 0, which would break loop detection.
         st = _safe_stat(path, follow_symlinks)
         if st is None:
             err = "Cannot read this item"
@@ -108,7 +122,7 @@ def scan_tree(
         tick(path)
 
         try:
-            with os.scandir(path) as iterator:
+            with os.scandir(win_long_path(path)) as iterator:
                 entries = list(iterator)
         except OSError as exc:
             node.error = str(exc)
@@ -120,7 +134,9 @@ def scan_tree(
             if entry.name.lower() in skips:
                 counters["skipped"] += 1
                 continue
-            child_path = entry.path
+            # Build the path from the original (non-prefixed) parent path so
+            # the \\?\ long-path prefix never leaks into stored nodes.
+            child_path = os.path.join(path, entry.name)
             try:
                 entry_is_link = entry.is_symlink()
             except OSError:
@@ -128,7 +144,7 @@ def scan_tree(
 
             if entry_is_link and not follow_symlinks:
                 size = 0
-                child_st = _safe_stat(child_path, False)
+                child_st = _entry_stat(entry, False)
                 if child_st is not None:
                     size = max(child_st.st_size, 0)
                 child = Node(
@@ -154,7 +170,7 @@ def scan_tree(
             if entry_is_dir:
                 child = build(child_path, node, depth + 1)
             else:
-                child_st = _safe_stat(child_path, follow_symlinks)
+                child_st = _entry_stat(entry, follow_symlinks)
                 size = max(child_st.st_size, 0) if child_st else 0
                 child = Node(
                     path=child_path,

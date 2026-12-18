@@ -26,7 +26,14 @@ from .utils import human_size
 
 
 def _progress(path: str, dirs: int, files: int, _bytes: int) -> None:
-    print(f"\rScanned {dirs:,} folders / {files:,} files — {path[:70]}", end="", flush=True)
+    text = f"\rScanned {dirs:,} folders / {files:,} files — {path[:70]}"
+    try:
+        print(text, end="", flush=True)
+    except UnicodeEncodeError:
+        # Legacy Windows consoles (e.g. cp1252) cannot encode non-ASCII
+        # paths; fall back to ASCII instead of aborting the scan.
+        safe = text.encode("ascii", "replace").decode("ascii")
+        print(safe, end="", flush=True)
 
 
 def _cmd_gui(args: argparse.Namespace) -> int:
@@ -131,6 +138,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    # Windows consoles often use a legacy encoding (e.g. cp1252) that cannot
+    # represent non-ASCII paths (Thai, accented names, the em-dash, ...).
+    # Replace such characters instead of crashing mid-scan.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     argv = list(sys.argv[1:] if argv is None else argv)
     commands = {"gui", "scan", "apply", "-h", "--help", "--version"}
     if not argv:

@@ -1,8 +1,11 @@
 """Stdlib-only tests: run with ``python -m unittest discover -s tests -v``."""
 
+import io
 import json
 import os
+import shutil
 import stat
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,7 +14,7 @@ from zfoldersize.html_report import generate_html
 from zfoldersize.model import DiskUsage
 from zfoldersize.planner import Plan, PlanError, execute_plan, load_plan, preflight_plan
 from zfoldersize.scanner import scan_tree
-from zfoldersize.utils import drive_of, human_size
+from zfoldersize.utils import drive_of, human_size, win_long_path
 
 
 def write_file(path: Path, size: int) -> None:
@@ -248,6 +251,57 @@ class HtmlTests(unittest.TestCase):
             self.assertIn("DELETE", html)
             self.assertIn("2.00 KB", html)
             self.assertIn("<details", html)
+
+
+class CliEncodingTests(unittest.TestCase):
+    def test_progress_does_not_crash_on_ascii_console(self):
+        from zfoldersize import __main__ as cli
+
+        class AsciiConsole(io.StringIO):
+            def write(self, text):
+                text.encode("ascii")  # mimic a legacy non-Unicode console
+                return super().write(text)
+
+        console = AsciiConsole()
+        old = sys.stdout
+        sys.stdout = console
+        try:
+            cli._progress("S:\\フォルダ\\ไฟล์.txt", 1, 2, 3)
+        finally:
+            sys.stdout = old
+        self.assertIn("Scanned 1 folders", console.getvalue())
+
+
+class LongPathTests(unittest.TestCase):
+    def test_scan_handles_paths_longer_than_max_path(self):
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        try:
+            deep = root
+            for i in range(12):
+                deep = deep / (f"segment-{i:02d}-" + "x" * 14)
+                os.mkdir(win_long_path(str(deep)))
+            deep_file = deep / "deep-file.bin"
+            with open(win_long_path(str(deep_file)), "wb") as handle:
+                handle.write(b"x" * 123)
+
+            self.assertGreater(len(str(deep_file)), 260)
+            result = scan_tree(str(root))
+            self.assertEqual(result.stats.errors, [])
+            self.assertEqual(result.stats.file_count, 1)
+            self.assertEqual(result.stats.total_size, 123)
+            names = {node.name for node in result.root_node.iter_all()}
+            self.assertIn("deep-file.bin", names)
+        finally:
+            # Prefix the root itself so Windows can delete the deep tree.
+            root_path = os.path.abspath(str(root))
+            extended_root = (
+                "\\\\?\\" + root_path
+                if os.name == "nt" and not root_path.startswith("\\\\?\\")
+                else root_path
+            )
+            shutil.rmtree(extended_root, ignore_errors=True)
+            tmp.cleanup()
 
 
 class UtilsTests(unittest.TestCase):
