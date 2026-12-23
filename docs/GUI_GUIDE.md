@@ -1,5 +1,8 @@
 # zfoldersize — GUI guide (every button)
 
+**Version:** 1.1.0 · **Last updated:** 2026-12-24 (Asia/Bangkok, UTC+7)  
+v1.1.0 update by **DeepSeek V4.1 Flash 1214** (`opencode-go` / `deepseek-v4.1-flash`); v1.0.0 baseline by Hy4 flash (`opencode-go` / `hy4-flash`).
+
 This guide describes every control in the desktop application.
 See also [Thai version](GUI_GUIDE_TH.md).
 
@@ -13,6 +16,7 @@ See also [Thai version](GUI_GUIDE_TH.md).
 - [Tab 3 — Move groups](#tab-3--move-groups)
 - [Tab 4 — Live disk dashboard](#tab-4--live-disk-dashboard)
 - [Tab 5 — Report](#tab-5--report)
+- [Tab 6 — Image sort (AI)](#tab-6--image-sort-ai)
 - [Status bar](#status-bar)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Typical workflows](#typical-workflows)
@@ -30,7 +34,7 @@ See also [Thai version](GUI_GUIDE_TH.md).
 ├──────────────────────────────────────────────────────────┤
 │ Folder tree (sortable columns, drill-down)               │
 ├──────────────────────────────────────────────────────────┤
-│ Plan │ Check / dry run │ Move groups │ Dashboard │ Report│
+│ Plan │ Check / dry run │ Move groups │ Dashboard │ Report │ Image sort (AI)│
 ├──────────────────────────────────────────────────────────┤
 │ Status message                         [apply progress]  │
 └──────────────────────────────────────────────────────────┘
@@ -73,7 +77,7 @@ The tree and the lower tabs are separated by a draggable splitter.
 | Item | What it does |
 |---|---|
 | **How to use** | Short in-app walkthrough. |
-| **About zfoldersize v1.0.0** | Version and dependency information. |
+| **About zfoldersize v1.1.0** | Version and dependency information (base app stdlib-only; optional image sorter needs extras/models). |
 
 ---
 
@@ -227,6 +231,39 @@ The HTML report has summary cards, a what-if table, an expandable folder tree, a
 
 ---
 
+## Tab 6 — Image sort (AI)
+
+Optional local deterministic photo sorter (YuNet face detection + quantized
+CLIP ViT-B/32 zero-shot classification). It runs offline on the CPU after the
+optional packages and ~156 MB (~149 MiB) models are installed. No generative output.
+New to YuNet? See [YuNet + YouTube video explained](YUNET_EXPLAINED.md) /
+[คำอธิบายภาษาไทย](YUNET_EXPLAINED_TH.md).
+
+| Control | What it does |
+|---|---|
+| **Source folder** | Photos to classify. Type/paste a path or **Browse…**. Can be a PC copy of a phone's `DCIM`/`Pictures`. |
+| **Archive destination** | Where non-person photos are moved: `<destination>/<category>/<original relative path>`. Must differ from, not be inside, and not contain the source folder. Another drive or SD card is fine. |
+| **Models folder** | ONNX model directory. Defaults to `~/.zfoldersize/models` (or env `ZFOLDERSIZE_MODELS`). |
+| **Manifest file** | JSONL manifest output. Defaults to `~/.zfoldersize/last-manifest.jsonl`; a `.summary.json` and `.journal.jsonl` are written beside it. |
+| **Check setup** | Checks optional packages and model files (sizes). Missing items are listed in the log with exact commands (`pip install -r requirements-imagesort.txt`, `py -m zfoldersize imagesort download`). |
+| **1. Classify (no moves)** | Runs YuNet + CLIP in a background thread over `.jpg .jpeg .png .webp` (skips cache dirs), writes manifest + summary, logs counts/bytes per category. **No file is moved.** |
+| **2. Dry-run archive** | Reads the manifest and reports how many files *would move*, stay (`PERSON`/`10_Unreadable`), already exist at destination, are missing, or errored. **No file is moved.** A matching dry run enables Apply; editing source, destination or manifest fields disables it again. |
+| **3. Apply archive…** | Disabled until a dry run finishes with the same manifest (same content hash), source and destination. Asks for confirmation, moves non-kept images without overwriting existing destination files, writes a per-file journal, and refreshes the disk dashboard. `PERSON` and unreadable images always stay in the source. |
+| **Status / progress bar** | Current phase, `done/total` counts, and a compact summary of the last result. |
+| **Log area** | Setup report, category counts, dry-run/apply totals, errors and journal path. |
+
+### Image sort safety rules in the GUI
+
+- Classify is read-only with respect to photos; it only writes the manifest/summary (atomically: a failed run leaves old files intact).
+- Destination files are never overwritten; existing ones are counted as skipped. Moves use hard-link + unlink or exclusive-create copy, not overwrite-style moves.
+- Manifest rows that are absolute, contain `..`, use symlinks/junctions, escape the source/destination root, or have missing/invalid `size` are rejected as errors.
+- The **Apply archive…** button is disabled until a matching dry run; editing source/dest/manifest disables it again and requires a new dry run.
+- Applying is permanent (move, no undo) — review the dry run first and keep a
+  backup of the source folder until you have verified the result.
+- The base app remains usable without these optional packages/models.
+
+---
+
 ## Status bar
 
 - Left: current status message (scan progress, apply progress, import result, etc.).
@@ -270,3 +307,15 @@ The HTML report has summary cards, a what-if table, an expandable folder tree, a
 2. The dry run starts automatically.
 3. **Remove problem items** (or **Remove missing sources**).
 4. Re-run the dry run, then **Apply now…**.
+
+### E. Separate person photos from old photos
+1. Install the optional extras and models (once):
+   `py -m pip install -r requirements-imagesort.txt` then
+   `py -m zfoldersize imagesort download`.
+2. Open the **Image sort (AI)** tab; choose source folder (PC backup of phone
+   photos), archive destination (another drive/SD card) and models folder.
+3. Click **Check setup** and fix any missing package/model command shown.
+4. Click **1. Classify (no moves)** → review category counts in the log.
+5. Click **2. Dry-run archive** → review would-move / stay / existing / error counts.
+6. Click **3. Apply archive…** → confirm. Non-person photos move into
+   `<destination>/<category>/...`; `PERSON` and unreadable photos stay in source.

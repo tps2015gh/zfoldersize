@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zfoldersize"
-version = "1.0.0"
-description = "Easy disk/folder size explorer with HTML reports and what-if delete/move planning"
+version = "1.1.0"
+description = "Easy disk/folder size explorer with HTML reports, what-if delete/move planning and an optional local AI photo sorter"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
@@ -15,6 +15,19 @@ classifiers = [
   "License :: OSI Approved :: MIT License",
   "Operating System :: OS Independent",
   "Topic :: Utilities",
+]
+
+[project.optional-dependencies]
+# Only needed for the optional "Image sort (AI)" feature:
+#   py -m pip install -e ".[imagesort]"
+# Models (~156 MB / ~149 MiB) are downloaded separately with:
+#   py -m zfoldersize imagesort download
+imagesort = [
+  "onnxruntime>=1.20",
+  "opencv-python>=4.8",
+  "numpy>=1.24",
+  "pillow>=10",
+  "tokenizers>=0.15",
 ]
 
 [project.scripts]

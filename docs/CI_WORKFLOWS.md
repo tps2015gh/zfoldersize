@@ -2,8 +2,10 @@
 
 ## Short answer
 
-**I do not run on GitHub.** I am an AI assistant running locally in OpenCode on
-your PC (`Hy4 flash` / `opencode-go` / `hy4-flash`).
+**I do not run on GitHub.** This document was written during the v1.0.0
+baseline by **Hy4 flash** (`opencode-go` / `hy4-flash`), an AI assistant running
+locally in OpenCode on your PC. The v1.1.0 update (2026-12-24) was prepared by
+**DeepSeek V4.1 Flash 1214** (`opencode-go` / `deepseek-v4.1-flash`).
 
 GitHub only runs one automated job, defined in this file:
 

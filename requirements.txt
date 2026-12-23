@@ -1,2 +1,7 @@
 # zfoldersize uses only the Python standard library (including tkinter).
-# No third-party packages are required.
+# No third-party packages are required for scanning, planning, reports or the
+# base GUI.
+#
+# Optional "Image sort (AI)" feature — install only if you want it:
+#   py -m pip install -r requirements-imagesort.txt
+# See requirements-imagesort.txt and THIRD_PARTY_NOTICES.md.

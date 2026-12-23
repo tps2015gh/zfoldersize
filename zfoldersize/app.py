@@ -16,7 +16,7 @@ import webbrowser
 from tkinter import filedialog, messagebox, ttk
 from typing import List, Optional
 
-from . import __version__
+from . import __version__, imagesort
 from .html_report import write_html
 from .model import DiskUsage, Node, PlanItem, ScanResult
 from .planner import (
@@ -68,10 +68,21 @@ class FolderSizeApp(tk.Tk):
         self.group_name_var = tk.StringVar()
         self.group_target_var = tk.StringVar()
 
+        self.imagesorting = False
+        self.imagesort_manifest_path: Optional[str] = None
+        self.imagesort_last_dryrun: Optional[dict] = None
+        self.imagesort_source_var = tk.StringVar(value=self.root_var.get())
+        self.imagesort_dest_var = tk.StringVar(value="")
+        self.imagesort_models_var = tk.StringVar(value=str(imagesort.default_models_dir()))
+        self.imagesort_manifest_var = tk.StringVar(value=str(imagesort.default_manifest_path()))
+        self.imagesort_summary_var = tk.StringVar(value="No image sort run yet.")
+        self.imagesort_state_var = tk.StringVar(value="Setup not checked yet.")
+
         self._build_menu()
         self._build_top()
         self._build_main()
         self._build_status()
+        self.imagesort_check_setup(quiet=True)
         self._wire_events()
 
         self._refresh_disk()
@@ -198,11 +209,13 @@ class FolderSizeApp(tk.Tk):
         self.groups_tab = ttk.Frame(notebook, padding=10)
         self.dash_tab = ttk.Frame(notebook, padding=10)
         self.report_tab = ttk.Frame(notebook, padding=10)
+        self.imagesort_tab = ttk.Frame(notebook, padding=10)
         notebook.add(self.plan_tab, text="Plan (what-if)")
         notebook.add(self.check_tab, text="Check / dry run")
         notebook.add(self.groups_tab, text="Move groups")
         notebook.add(self.dash_tab, text="Live disk dashboard")
         notebook.add(self.report_tab, text="Report")
+        notebook.add(self.imagesort_tab, text="Image sort (AI)")
         paned.add(notebook, weight=2)
 
         self._build_plan_tab()
@@ -210,6 +223,7 @@ class FolderSizeApp(tk.Tk):
         self._build_groups_tab()
         self._build_dash_tab()
         self._build_report_tab()
+        self._build_imagesort_tab()
         self._build_context_menu()
 
     def _build_plan_tab(self) -> None:
@@ -394,6 +408,121 @@ class FolderSizeApp(tk.Tk):
         ttk.Button(self.report_tab, text="Open last report again",
                    command=self.open_last_report).pack(anchor="w", pady=6)
 
+    def _build_imagesort_tab(self) -> None:
+        ttk.Label(
+            self.imagesort_tab,
+            text="Optional local AI photo sorter (offline, deterministic, CPU only). "
+                 "Step 1 classifies images without moving them; PERSON and unreadable images "
+                 "always stay in the source folder. Step 2 previews moves of all other images "
+                 "to <destination>/<category>/<original relative path>. Step 3 moves them. "
+                 "Existing destination files are never overwritten.",
+            wraplength=980,
+            justify="left",
+        ).pack(anchor="w")
+
+        form = ttk.Frame(self.imagesort_tab)
+        form.pack(fill="x", pady=(8, 0))
+        form.columnconfigure(1, weight=1)
+
+        ttk.Label(form, text="Source folder:").grid(row=0, column=0, sticky="w", pady=2)
+        ttk.Entry(form, textvariable=self.imagesort_source_var).grid(
+            row=0, column=1, sticky="ew", padx=(8, 6), pady=2
+        )
+        ttk.Button(form, text="Browse…", command=self.imagesort_browse_source).grid(
+            row=0, column=2, pady=2
+        )
+
+        ttk.Label(form, text="Archive destination:").grid(row=1, column=0, sticky="w", pady=2)
+        ttk.Entry(form, textvariable=self.imagesort_dest_var).grid(
+            row=1, column=1, sticky="ew", padx=(8, 6), pady=2
+        )
+        ttk.Button(form, text="Browse…", command=self.imagesort_browse_dest).grid(
+            row=1, column=2, pady=2
+        )
+
+        ttk.Label(form, text="Models folder:").grid(row=2, column=0, sticky="w", pady=2)
+        ttk.Entry(form, textvariable=self.imagesort_models_var).grid(
+            row=2, column=1, sticky="ew", padx=(8, 6), pady=2
+        )
+        ttk.Button(form, text="Browse…", command=self.imagesort_browse_models).grid(
+            row=2, column=2, pady=2
+        )
+
+        ttk.Label(form, text="Manifest file:").grid(row=3, column=0, sticky="w", pady=2)
+        ttk.Entry(form, textvariable=self.imagesort_manifest_var).grid(
+            row=3, column=1, sticky="ew", padx=(8, 6), pady=2
+        )
+        ttk.Button(form, text="Browse…", command=self.imagesort_browse_manifest).grid(
+            row=3, column=2, pady=2
+        )
+
+        controls = ttk.Frame(self.imagesort_tab)
+        controls.pack(fill="x", pady=(8, 0))
+        self.is_check_btn = ttk.Button(
+            controls, text="Check setup", command=self.imagesort_check_setup
+        )
+        self.is_check_btn.pack(side="left", padx=(0, 6))
+        self.is_classify_btn = ttk.Button(
+            controls, text="1. Classify (no moves)", command=self.imagesort_classify
+        )
+        self.is_classify_btn.pack(side="left", padx=(0, 6))
+        self.is_dryrun_btn = ttk.Button(
+            controls, text="2. Dry-run archive", command=self.imagesort_dry_run
+        )
+        self.is_dryrun_btn.pack(side="left", padx=(0, 6))
+        self.is_apply_btn = tk.Button(
+            controls,
+            text="3. Apply archive…",
+            command=self.imagesort_apply,
+            state="disabled",
+            bg=MOVE_COLOR,
+            fg="white",
+            activebackground="#0f4e94",
+            activeforeground="white",
+            font=("Segoe UI", 10, "bold"),
+            padx=14,
+            pady=5,
+            relief="raised",
+            bd=2,
+            cursor="hand2",
+        )
+        self.is_apply_btn.pack(side="left", padx=(4, 0))
+
+        prog = ttk.Frame(self.imagesort_tab)
+        prog.pack(fill="x", pady=(8, 0))
+        ttk.Label(
+            prog, textvariable=self.imagesort_state_var, font=("Segoe UI", 9, "bold")
+        ).pack(anchor="w")
+        line = ttk.Frame(prog)
+        line.pack(fill="x", pady=(3, 0))
+        self.is_progress_bar = ttk.Progressbar(line, mode="determinate", maximum=100)
+        self.is_progress_bar.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ttk.Label(line, textvariable=self.imagesort_summary_var, foreground="#66738c").pack(
+            side="left"
+        )
+
+        body = ttk.Frame(self.imagesort_tab)
+        body.pack(fill="both", expand=True, pady=(8, 0))
+        self.is_text = tk.Text(body, wrap="word", state="disabled", height=10)
+        self.is_text.tag_configure("ok", foreground="#0f8f5f")
+        self.is_text.tag_configure("warn", foreground="#a86a00")
+        self.is_text.tag_configure("bad", foreground="#c93446")
+        self.is_text.tag_configure("head", font=("Segoe UI", 10, "bold"))
+        self.is_text.grid(row=0, column=0, sticky="nsew")
+        is_scroll = ttk.Scrollbar(body, orient="vertical", command=self.is_text.yview)
+        is_scroll.grid(row=0, column=1, sticky="ns")
+        self.is_text.configure(yscrollcommand=is_scroll.set)
+        body.rowconfigure(0, weight=1)
+        body.columnconfigure(0, weight=1)
+
+        # Editing source/destination/manifest invalidates any previous dry run.
+        for var in (
+            self.imagesort_source_var,
+            self.imagesort_dest_var,
+            self.imagesort_manifest_var,
+        ):
+            var.trace_add("write", self._imagesort_fields_changed)
+
     def _build_context_menu(self) -> None:
         self.ctx = tk.Menu(self, tearoff=0)
         self.ctx.add_command(label="Mark for Delete", command=self.mark_delete)
@@ -485,6 +614,17 @@ class FolderSizeApp(tk.Tk):
                 elif kind == "apply_error":
                     self._finish_apply(None)
                     messagebox.showerror("Apply failed", message[1])
+                elif kind == "is_progress":
+                    _, name, done, total = message
+                    maximum = max(int(total), 1)
+                    value = min(int(done), maximum)
+                    self.is_progress_bar.configure(maximum=maximum, value=value)
+                    self.imagesort_state_var.set(f"{name}: {done:,}/{total:,}")
+                    self._set_status(f"Image sort — {name} {done:,}/{total:,}")
+                elif kind == "is_done":
+                    self._finish_imagesort(message[1], message[2])
+                elif kind == "is_error":
+                    self._finish_imagesort_error(message[1], message[2])
         except queue.Empty:
             pass
         self._after_poll = self.after(120, self._poll_queue)
@@ -811,6 +951,8 @@ class FolderSizeApp(tk.Tk):
         chosen = filedialog.askdirectory(initialdir=self.root_var.get() or None, title="Select root folder")
         if chosen:
             self.root_var.set(os.path.abspath(chosen))
+            if not self.imagesort_source_var.get().strip():
+                self.imagesort_source_var.set(os.path.abspath(chosen))
             self._set_status(f"Root set to {chosen} — press Scan.")
             self._refresh_disk()
 
@@ -1494,6 +1636,479 @@ class FolderSizeApp(tk.Tk):
         ):
             self._apply_manifest(path, len(plan.items), clear_on_success=False)
 
+    # -------------------------------------------------- image sort (optional)
+    def _imagesort_append(self, text: str, tag: Optional[str] = None) -> None:
+        if not hasattr(self, "is_text"):
+            return
+        self.is_text.configure(state="normal")
+        if tag:
+            self.is_text.insert("end", text, tag)
+        else:
+            self.is_text.insert("end", text)
+        self.is_text.see("end")
+        self.is_text.configure(state="disabled")
+
+    def imagesort_check_setup(self, quiet: bool = False) -> dict:
+        models_dir = self.imagesort_models_var.get().strip() or None
+        try:
+            status = imagesort.check_environment(models_dir)
+        except Exception as exc:  # noqa: BLE001 - defensive: keep the GUI usable
+            status = {
+                "ready": False,
+                "models_dir": str(imagesort.resolve_models_dir(models_dir)),
+                "missing_packages": [],
+                "missing_models": [],
+                "commands": [],
+                "hint": str(exc),
+            }
+        if not hasattr(self, "is_text"):
+            return status
+        self._imagesort_append("Setup check\n", "head")
+        self._imagesort_append(f"Models folder: {status['models_dir']}\n")
+        if status["ready"]:
+            self._imagesort_append(
+                "READY — optional Python packages and ONNX model files are available.\n", "ok"
+            )
+            self.imagesort_state_var.set("Setup ready — run 1. Classify.")
+        else:
+            self._imagesort_append("NOT READY\n", "bad")
+            if status["missing_packages"]:
+                self._imagesort_append(
+                    "Missing packages: " + ", ".join(status["missing_packages"]) + "\n", "bad"
+                )
+            if status["missing_models"]:
+                self._imagesort_append(
+                    "Missing model files: " + ", ".join(status["missing_models"]) + "\n", "bad"
+                )
+            for command in status["commands"]:
+                self._imagesort_append(f"  Run: {command}\n", "warn")
+            if status.get("hint") and not status["commands"]:
+                self._imagesort_append(status["hint"] + "\n", "warn")
+            self.imagesort_state_var.set("Setup incomplete — follow the setup notes below.")
+        if not quiet:
+            self._set_status(
+                "Image sort setup ready."
+                if status["ready"]
+                else "Image sort setup incomplete — see the Image sort tab."
+            )
+            if self.notebook:
+                self.notebook.select(self.imagesort_tab)
+        return status
+
+    def imagesort_browse_source(self) -> None:
+        initial = self.imagesort_source_var.get().strip() or self.root_var.get().strip()
+        chosen = filedialog.askdirectory(
+            initialdir=initial if initial and os.path.isdir(initial) else None,
+            title="Select source photo folder",
+        )
+        if chosen:
+            self.imagesort_source_var.set(os.path.abspath(chosen))
+
+    def imagesort_browse_dest(self) -> None:
+        initial = self.imagesort_dest_var.get().strip()
+        chosen = filedialog.askdirectory(
+            initialdir=initial if initial and os.path.isdir(initial) else None,
+            title="Select archive destination folder (another drive/SD card is fine)",
+        )
+        if chosen:
+            self.imagesort_dest_var.set(os.path.abspath(chosen))
+
+    def imagesort_browse_models(self) -> None:
+        initial = self.imagesort_models_var.get().strip()
+        chosen = filedialog.askdirectory(
+            initialdir=initial if initial and os.path.isdir(initial) else None,
+            title="Select ONNX models folder",
+        )
+        if chosen:
+            self.imagesort_models_var.set(os.path.abspath(chosen))
+
+    def imagesort_browse_manifest(self) -> None:
+        current = self.imagesort_manifest_var.get().strip()
+        folder = os.path.dirname(current) if current else ""
+        chosen = filedialog.asksaveasfilename(
+            title="Choose image-sort manifest file",
+            defaultextension=".jsonl",
+            initialfile=os.path.basename(current) if current else "manifest.jsonl",
+            initialdir=folder if folder and os.path.isdir(folder) else None,
+            filetypes=[("JSON Lines manifest", "*.jsonl"), ("All files", "*.*")],
+        )
+        if chosen:
+            self.imagesort_manifest_var.set(os.path.abspath(chosen))
+
+    def _imagesort_set_busy(self, busy: bool) -> None:
+        state = "disabled" if busy else "normal"
+        for button in (self.is_check_btn, self.is_classify_btn, self.is_dryrun_btn):
+            button.configure(state=state)
+        if busy:
+            self.is_apply_btn.configure(state="disabled")
+        else:
+            self.is_apply_btn.configure(
+                state="normal" if self._imagesort_apply_ready() else "disabled"
+            )
+
+    def _imagesort_start_worker(self, name: str, worker) -> None:
+        if self.imagesorting:
+            return
+        self.imagesorting = True
+        self._imagesort_set_busy(True)
+        self.is_progress_bar.configure(mode="determinate", maximum=100, value=0)
+        self.imagesort_state_var.set(f"{name}: starting…")
+        self._set_status(f"Image sort — {name}…")
+        self._imagesort_append(f"\n=== {name} ===\n", "head")
+
+        def run() -> None:
+            try:
+                result = worker()
+                self.q.put(("is_done", name, result))
+            except Exception as exc:  # noqa: BLE001 - report in GUI
+                self.q.put(("is_error", name, str(exc)))
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _imagesort_collect_paths(self, need_manifest: bool = False):
+        """Validate common source/manifest/dest fields; returns tuple or None."""
+        if need_manifest:
+            manifest = self.imagesort_manifest_var.get().strip()
+            if not manifest:
+                messagebox.showwarning("No manifest", "Choose a manifest file path first.")
+                return None
+            manifest = os.path.abspath(os.path.expanduser(manifest))
+            if not os.path.isfile(manifest):
+                messagebox.showerror(
+                    "Manifest not found",
+                    f"Manifest file does not exist:\n{manifest}\n\nRun 1. Classify first.",
+                )
+                return None
+            self.imagesort_manifest_var.set(manifest)
+        else:
+            manifest = ""
+        source = self.imagesort_source_var.get().strip()
+        if not source:
+            messagebox.showwarning("No source", "Choose a source photo folder first.")
+            return None
+        source = os.path.abspath(os.path.expanduser(source))
+        if not os.path.isdir(source):
+            messagebox.showerror("Invalid source", f"Not a folder:\n{source}")
+            return None
+        self.imagesort_source_var.set(source)
+        dest = self.imagesort_dest_var.get().strip()
+        if dest:
+            dest = os.path.abspath(os.path.expanduser(dest))
+            self.imagesort_dest_var.set(dest)
+        return manifest, source, dest
+
+    @staticmethod
+    def _imagesort_key(manifest: str, source: str, dest: str) -> tuple:
+        try:
+            digest = imagesort.sha256_file(manifest)
+        except OSError:
+            digest = ""
+        return (
+            os.path.normcase(manifest),
+            os.path.normcase(source),
+            os.path.normcase(dest),
+            digest,
+        )
+
+    def _imagesort_apply_ready(self) -> bool:
+        """Apply is enabled only when fields still match the last dry run."""
+        last = self.imagesort_last_dryrun
+        if not isinstance(last, dict) or not last.get("key"):
+            return False
+        manifest = self.imagesort_manifest_var.get().strip()
+        source = self.imagesort_source_var.get().strip()
+        dest = self.imagesort_dest_var.get().strip()
+        if not (manifest and source and dest):
+            return False
+        expected = (
+            os.path.normcase(os.path.abspath(os.path.expanduser(manifest))),
+            os.path.normcase(os.path.abspath(os.path.expanduser(source))),
+            os.path.normcase(os.path.abspath(os.path.expanduser(dest))),
+        )
+        stored = (
+            os.path.normcase(last.get("manifest", "")),
+            os.path.normcase(last.get("source", "")),
+            os.path.normcase(last.get("dest", "")),
+        )
+        return expected == stored
+
+    def _imagesort_fields_changed(self, *_args) -> None:
+        if getattr(self, "imagesorting", False) or not hasattr(self, "is_apply_btn"):
+            return
+        if not self._imagesort_apply_ready():
+            self.imagesort_last_dryrun = None
+        self.is_apply_btn.configure(
+            state="normal" if self._imagesort_apply_ready() else "disabled"
+        )
+
+    def imagesort_classify(self) -> None:
+        if self.imagesorting:
+            return
+        collected = self._imagesort_collect_paths(need_manifest=False)
+        if not collected:
+            return
+        _manifest, source, _dest = collected
+        manifest = self.imagesort_manifest_var.get().strip()
+        if not manifest:
+            messagebox.showwarning("No manifest", "Choose a manifest file path first.")
+            return
+        manifest = os.path.abspath(os.path.expanduser(manifest))
+        self.imagesort_manifest_var.set(manifest)
+        summary_path = str(pathlib.Path(manifest).with_suffix("")) + ".summary.json"
+        models = self.imagesort_models_var.get().strip() or None
+        self.imagesort_last_dryrun = None
+
+        def worker():
+            rows, summary = imagesort.classify_images(
+                source,
+                manifest,
+                summary_path=summary_path,
+                models_dir=models,
+                progress=lambda done, total: self.q.put(
+                    ("is_progress", "Classify", done, total)
+                ),
+            )
+            return {
+                "action": "classify",
+                "summary": summary,
+                "manifest": manifest,
+                "summary_path": summary_path,
+                "source": source,
+                "rows": len(rows),
+            }
+
+        self._imagesort_start_worker("Classify", worker)
+
+    def imagesort_dry_run(self) -> None:
+        if self.imagesorting:
+            return
+        collected = self._imagesort_collect_paths(need_manifest=True)
+        if not collected:
+            return
+        manifest, source, dest = collected
+        if not dest:
+            messagebox.showwarning("No destination", "Choose an archive destination folder first.")
+            return
+        problem = imagesort.destination_problem(source, dest)
+        if problem:
+            messagebox.showerror("Invalid destination", problem)
+            return
+        key = self._imagesort_key(manifest, source, dest)
+
+        def worker():
+            result = imagesort.archive_images(
+                manifest,
+                source,
+                dest,
+                apply=False,
+                keep_labels=imagesort.DEFAULT_KEEP_LABELS,
+                progress=lambda done, total: self.q.put(
+                    ("is_progress", "Dry-run archive", done, total)
+                ),
+            )
+            output = {k: v for k, v in result.items() if k != "items"}
+            output["action"] = "dry_run"
+            output["key"] = key
+            output["manifest"] = manifest
+            return output
+
+        self.imagesort_last_dryrun = None
+        self._imagesort_start_worker("Dry-run archive", worker)
+
+    def imagesort_apply(self) -> None:
+        if self.imagesorting:
+            return
+        collected = self._imagesort_collect_paths(need_manifest=True)
+        if not collected:
+            return
+        manifest, source, dest = collected
+        if not dest:
+            messagebox.showwarning("No destination", "Choose an archive destination folder first.")
+            return
+        problem = imagesort.destination_problem(source, dest)
+        if problem:
+            messagebox.showerror("Invalid destination", problem)
+            return
+        key = self._imagesort_key(manifest, source, dest)
+        last = self.imagesort_last_dryrun
+        if (
+            not isinstance(last, dict)
+            or last.get("key") != key
+            or not self._imagesort_apply_ready()
+        ):
+            messagebox.showinfo(
+                "Dry run first",
+                "Run 2. Dry-run archive with the same manifest, source folder and destination "
+                "first. It previews exactly what would move. If the manifest, source or "
+                "destination changed, run the dry run again.",
+            )
+            return
+        warning = (
+            "This will MOVE non-person images from:\n"
+            f"  {source}\nto:\n  {dest}\\<category>\\<original path>\n\n"
+            "PERSON and unreadable images always stay in the source folder.\n"
+            "Existing files in the destination are never overwritten.\n\n"
+            "There is no undo for moves. Continue?"
+        )
+        if not messagebox.askokcancel("Apply image archive — confirm", warning, icon="warning"):
+            return
+        journal = str(pathlib.Path(manifest).with_suffix("")) + ".journal.jsonl"
+        self.imagesort_last_dryrun = None
+
+        def worker():
+            result = imagesort.archive_images(
+                manifest,
+                source,
+                dest,
+                apply=True,
+                keep_labels=imagesort.DEFAULT_KEEP_LABELS,
+                journal_path=journal,
+                progress=lambda done, total: self.q.put(
+                    ("is_progress", "Apply archive", done, total)
+                ),
+            )
+            output = {k: v for k, v in result.items() if k != "items"}
+            output["action"] = "apply"
+            output["key"] = key
+            output["manifest"] = manifest
+            output["journal"] = journal
+            return output
+
+        self._imagesort_start_worker("Apply archive", worker)
+
+    def _finish_imagesort(self, name: str, result: dict) -> None:
+        self.imagesorting = False
+        try:
+            self._apply_imagesort_result(name, result)
+        finally:
+            self._imagesort_set_busy(False)
+
+    def _apply_imagesort_result(self, name: str, result: dict) -> None:
+        action = result.get("action")
+        if action == "classify":
+            summary = result.get("summary", {})
+            self.imagesort_manifest_path = result.get("manifest")
+            self.imagesort_last_dryrun = None
+            total = int(summary.get("total", 0))
+            counts = summary.get("counts", {})
+            gib = summary.get("GiB_by_label", {})
+            self.is_progress_bar.configure(maximum=max(total, 1), value=total)
+            lines = [
+                f"Classified {total:,} image(s); no files were moved.",
+                f"Manifest: {result.get('manifest')}",
+                f"Summary:  {result.get('summary_path')}",
+                "Categories:",
+            ]
+            for label in sorted(counts):
+                lines.append(f"  {label}: {counts[label]:,} ({gib.get(label, 0):.3f} GiB)")
+            self._imagesort_append("\n".join(lines) + "\n", "ok")
+            self.imagesort_summary_var.set(
+                f"{total:,} classified — {counts.get(imagesort.PERSON_LABEL, 0):,} kept as PERSON"
+            )
+            self.imagesort_state_var.set("Classify done — review, then 2. Dry-run archive.")
+            self._set_status(f"Image classify done: {total:,} image(s); no files moved.")
+            top = ", ".join(f"{k}={v:,}" for k, v in sorted(counts.items()))
+            messagebox.showinfo(
+                "Classify complete",
+                f"Classified {total:,} image(s). No files were moved.\n\n{top}\n\n"
+                "Next: click 2. Dry-run archive to preview moves.",
+            )
+            return
+        if action in ("dry_run", "apply"):
+            counts = result.get("counts", {})
+            apply = action == "apply"
+            total = int(result.get("total", 0))
+            self.is_progress_bar.configure(maximum=max(total, 1), value=total)
+            if apply:
+                self.imagesort_last_dryrun = None
+                lines = [
+                    f"Apply result: moved={counts.get('move', 0):,}, "
+                    f"kept={counts.get('skip_keep', 0):,}, "
+                    f"existing skipped={counts.get('skip_exists', 0):,}, "
+                    f"missing={counts.get('missing', 0):,}, errors={counts.get('error', 0):,}",
+                    f"Journal: {result.get('journal', '')}",
+                ]
+                tag = "ok" if counts.get("error", 0) == 0 else "warn"
+                self._imagesort_append("\n".join(lines) + "\n", tag)
+                self.imagesort_summary_var.set(
+                    f"Applied: {counts.get('move', 0):,} moved, "
+                    f"{counts.get('error', 0):,} error(s)"
+                )
+                self.imagesort_state_var.set("Apply done — disk refreshed.")
+                self._set_status(
+                    f"Image archive applied: {counts.get('move', 0):,} moved, "
+                    f"{counts.get('error', 0):,} error(s)."
+                )
+                self._refresh_disk()
+                if counts.get("error", 0) or counts.get("missing", 0):
+                    messagebox.showwarning(
+                        "Archive finished with notes",
+                        f"moved={counts.get('move', 0):,}  kept={counts.get('skip_keep', 0):,}  "
+                        f"skipped(existing)={counts.get('skip_exists', 0):,}  "
+                        f"missing={counts.get('missing', 0):,}  "
+                        f"errors={counts.get('error', 0):,}\n\n"
+                        f"See the Image sort tab for details.\nJournal: {result.get('journal', '')}",
+                    )
+                else:
+                    messagebox.showinfo(
+                        "Archive applied",
+                        f"moved={counts.get('move', 0):,}  kept={counts.get('skip_keep', 0):,}  "
+                        f"skipped(existing)={counts.get('skip_exists', 0):,}\n\n"
+                        "PERSON and unreadable images stayed in the source folder.\n"
+                        f"Journal: {result.get('journal', '')}",
+                    )
+            else:
+                self.imagesort_last_dryrun = {
+                    "key": result.get("key"),
+                    "manifest": result.get("manifest", ""),
+                    "source": result.get("source", ""),
+                    "dest": result.get("dest", ""),
+                }
+                lines = [
+                    "DRY RUN ONLY — no files were moved.",
+                    f"Would move: {counts.get('move', 0):,}",
+                    f"Stayed (PERSON / 10_Unreadable): {counts.get('skip_keep', 0):,}",
+                    f"Already exists at destination (would skip): {counts.get('skip_exists', 0):,}",
+                    f"Missing source: {counts.get('missing', 0):,}",
+                    f"Errors: {counts.get('error', 0):,}",
+                ]
+                if counts.get("missing", 0) or counts.get("error", 0) or counts.get("skip_exists", 0):
+                    lines.append(
+                        "Note: missing/errors are skipped; existing destination files are never overwritten."
+                    )
+                tag = "ok" if not (counts.get("missing", 0) or counts.get("error", 0)) else "warn"
+                self._imagesort_append("\n".join(lines) + "\n", tag)
+                self.imagesort_summary_var.set(
+                    f"Dry run: {counts.get('move', 0):,} would move, "
+                    f"{counts.get('skip_keep', 0):,} stay"
+                )
+                self.imagesort_state_var.set(
+                    "Dry-run done — review, then 3. Apply archive if OK."
+                )
+                self._set_status(
+                    f"Image dry run: {counts.get('move', 0):,} would move, "
+                    f"{counts.get('skip_keep', 0):,} stay, "
+                    f"{counts.get('skip_exists', 0):,} already exist."
+                )
+                messagebox.showinfo(
+                    "Dry run complete",
+                    "Nothing was moved.\n\n"
+                    f"Would move: {counts.get('move', 0):,}\n"
+                    f"Stayed (PERSON/unreadable): {counts.get('skip_keep', 0):,}\n"
+                    f"Already exists (skipped): {counts.get('skip_exists', 0):,}\n"
+                    f"Missing source: {counts.get('missing', 0):,}\n"
+                    f"Errors: {counts.get('error', 0):,}\n\n"
+                    "If this looks right, click 3. Apply archive…",
+                )
+
+    def _finish_imagesort_error(self, name: str, message: str) -> None:
+        self.imagesorting = False
+        self._imagesort_set_busy(False)
+        self.imagesort_state_var.set(f"{name} failed — see log below.")
+        self._imagesort_append(f"{name} failed: {message}\n", "bad")
+        self._set_status(f"Image sort — {name} failed: {message[:120]}")
+        messagebox.showerror(f"{name} failed", message)
+
     # ----------------------------------------------------------------- misc
     def _set_status(self, message: str) -> None:
         self.status_var.set(message)
@@ -1532,7 +2147,11 @@ class FolderSizeApp(tk.Tk):
             "6. Export HTML (Ctrl+H) or a JSON / CSV / PowerShell plan.\n"
             "7. Apply now… shows live progress in the status bar. The PowerShell\n"
             "   script is dry-run by default; add -Execute to apply.\n"
-            "8. CLI: python -m zfoldersize scan ROOT -o report.html",
+            "8. Image sort (AI) tab: optional local photo sorter. Click Check setup,\n"
+            "   then 1. Classify (no moves), 2. Dry-run archive, 3. Apply archive.\n"
+            "   PERSON and unreadable images always stay in the source folder.\n"
+            "9. CLI: python -m zfoldersize scan ROOT -o report.html\n"
+            "   Image sort CLI: python -m zfoldersize imagesort --help",
         )
 
     def show_about(self) -> None:
@@ -1540,7 +2159,9 @@ class FolderSizeApp(tk.Tk):
             "About",
             f"zfoldersize v{__version__}\n\n"
             "A dependency-free disk & folder size explorer with HTML reports,\n"
-            "what-if delete/move planning and live disk monitoring.\n\n"
+            "what-if delete/move planning and live disk monitoring.\n"
+            "Includes an optional local deterministic image sorter\n"
+            "(YuNet + quantized CLIP ONNX; extra packages/models needed).\n\n"
             "Python 3.9+ and tkinter (included with Python).",
         )
 

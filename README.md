@@ -5,20 +5,24 @@
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Repository:** https://github.com/tps2015gh/zfoldersize
+**English** | [ภาษาไทย (README_TH.md)](README_TH.md)
 
-**Documentation:** [GUI guide — every button, English](docs/GUI_GUIDE.md) · [คู่มือ GUI ฉบับภาษาไทย](docs/GUI_GUIDE_TH.md) · [Understanding CI / All workflows](docs/CI_WORKFLOWS.md)
+**Repository:** https://github.com/tps2015gh/zfoldersize  
+**Version:** 1.1.0 · **Last updated:** 2026-12-24 (Asia/Bangkok, UTC+7)
+
+**Documentation:** [GUI guide — English](docs/GUI_GUIDE.md) · [คู่มือ GUI ภาษาไทย](docs/GUI_GUIDE_TH.md) · [Beginner guide: YuNet + YouTube video](docs/YUNET_EXPLAINED.md) · [คู่มือมือใหม่: YuNet + วิดีโอ YouTube](docs/YUNET_EXPLAINED_TH.md) · [CI workflows](docs/CI_WORKFLOWS.md) · [AI notes](AI.md) · [Project soul](Soul.MD) · [Architecture](architech.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 An easy-to-use disk & folder size explorer — like `du` on Linux, but with a
-friendly GUI, a drill-down HTML report, and a safe **what-if** delete/move
-planner.
+friendly GUI, a drill-down HTML report, a safe **what-if** delete/move planner,
+and an optional local AI photo sorter.
 
 - 🔍 Scan any folder and see which subfolders use the most space
 - 📄 Generate a **single self-contained HTML file** with an expandable tree
 - 🧪 **Simulate** deletes/moves: see real disk free space + projected free space live
 - 🗂️ Build a plan to **delete** folders or **move** folders into named groups (a move *must* have a target)
 - 📤 Export the plan as **JSON**, **CSV**, or a **PowerShell script** (dry-run by default)
-- 🧩 100% standard library — no `pip install` needed (tkinter ships with Python)
+- 🖼️ **Image sort (AI), optional:** locally separate **PERSON** photos (kept in place) from old non-person photos and archive the rest into category folders — offline, deterministic, CPU-only, no generative output
+- 🧩 Base app is 100% standard library — no `pip install` needed (tkinter ships with Python). Only the optional image sorter needs extra packages/models.
 
 ---
 
@@ -61,6 +65,215 @@ installs). Tested with Python 3.12 on Windows.
    *File → Apply CURRENT plan now…*). It asks for confirmation twice. You can
    also export JSON and apply it from the CLI or PowerShell (see below).
    Marking alone never deletes or moves anything.
+7. **Optional photo cleanup:** open the **Image sort (AI)** tab and follow
+   *Check setup → 1. Classify (no moves) → 2. Dry-run archive → 3. Apply
+   archive…*. See [Image sort (AI)](#image-sort-ai--optional) below.
+
+---
+
+## Image sort (AI) — optional
+
+This feature lives inside the same package (`zfoldersize/imagesort.py`, CLI
+subcommand `imagesort`, GUI tab **Image sort (AI)**). It is designed for the
+common phone/backup cleanup task: *keep photos with people in the internal
+folder, move old non-person photos to an SD card/archive drive by category*.
+
+### What it does
+
+1. **Classify (read-only, no moves):** scan `.jpg`, `.jpeg`, `.png`, `.webp`
+   under a source folder (skipping `.thumbnails`, `.gs`, `.git`, etc.) and write
+   `manifest.jsonl` + `summary.json`.
+   - **YuNet ONNX** face detector checks each image. Any face above the
+     confidence threshold → label **`PERSON`**.
+   - **Quantized CLIP ViT-B/32 ONNX** zero-shot image/text similarity gives the
+     category scores. If CLIP top-1 is `PERSON`, the photo is also kept.
+   - A filename/folder screenshot heuristic maps screenshots to
+     `07_Docs_Screens`.
+   - Unreadable images get `10_Unreadable`.
+2. **Archive dry run / apply:** move every non-kept image to
+   `<destination>/<LABEL>/<original relative path>` (for example
+   `PhotoArchive/04_Places/DCIM/Camera/IMG_001.jpg`).
+   - **`PERSON` and `10_Unreadable` always stay in the source folder.**
+   - Default `archive` is a **dry run**; nothing moves without `--apply`.
+   - Existing destination files are **never overwritten** (skipped + reported).
+   - File size is checked against the manifest before/after each move.
+   - Manifest paths that are absolute, contain `..`, use symlinks/junctions, or
+     escape the source/destination root are rejected as errors.
+   - Missing/invalid manifest sizes are rejected instead of moving unverified
+     files; classify writes manifest/summary atomically (old files survive a
+     failed/interrupted run).
+   - A per-file `--journal` JSONL records moved / kept / skipped / missing / error.
+
+Everything runs locally on the CPU and is deterministic (no randomness, no
+cloud API during classification, no text/audio output). The models are
+downloaded once and SHA-256 verified.
+
+### Setup (one time)
+
+The base app still has no dependencies. Install the optional extras only when
+you want image sort:
+
+```powershell
+py -m pip install -r requirements-imagesort.txt
+# or, for an editable install:
+# py -m pip install -e ".[imagesort]"
+
+# Download ~156 MB (~149 MiB) of ONNX models (size + SHA-256 verified) into
+# ~/.zfoldersize/models by default:
+py -m zfoldersize imagesort download
+```
+
+Or choose a model folder explicitly:
+
+```powershell
+py -m zfoldersize imagesort download --models "D:\zfoldersize-models"
+```
+
+You can also point to existing model files with `--models DIR` or set the
+environment variable `ZFOLDERSIZE_MODELS`. Expected layout:
+
+```
+models/
+├── yunet.onnx
+└── clip/
+    ├── vision_model_quantized.onnx
+    ├── text_model_quantized.onnx
+    └── tokenizer.json
+```
+
+Check setup any time:
+
+```powershell
+py -m zfoldersize imagesort check --models "D:\zfoldersize-models"
+```
+
+`check` prints a JSON report and exits `1` when packages/models are missing.
+Add `--fast` to skip SHA-256 verification and check sizes only.
+
+### CLI workflow
+
+Always classify first, review the summary, dry-run the archive, then apply.
+
+```powershell
+# 1) Check packages + models
+py -m zfoldersize imagesort check
+
+# 2) Classify (no files are moved) -> manifest.jsonl + summary.json
+py -m zfoldersize imagesort classify "D:\Photos" `
+    --subfolders DCIM,Pictures -m manifest.jsonl -s summary.json
+
+# 3) Review category counts/sizes
+py -m zfoldersize imagesort summary manifest.jsonl
+
+# 4) Dry run archive (nothing is moved)
+py -m zfoldersize imagesort archive manifest.jsonl `
+    --source "D:\Photos" --dest "E:\PhotoArchive"
+
+# 5) Review the counts, then move for real (never overwrites existing files)
+py -m zfoldersize imagesort archive manifest.jsonl `
+    --source "D:\Photos" --dest "E:\PhotoArchive" `
+    --apply --journal journal.jsonl
+```
+
+`image-sort` and `sort-images` are accepted as aliases of `imagesort`.
+
+Useful options:
+
+| Command / option | Meaning |
+|---|---|
+| `classify SOURCE -m FILE -s FILE` | Classify every `.jpg .jpeg .png .webp` under `SOURCE` (skips `.thumbnails`, `.gs`, `.gs_fs0`, `.git`, `__pycache__`) |
+| `--subfolders DCIM,Pictures` | Restrict classification to these subfolders (default: all) |
+| `--models DIR` | Models folder (default: `~/.zfoldersize/models`, or env `ZFOLDERSIZE_MODELS`) |
+| `--face-max-side 960 --face-score 0.5` | YuNet resize limit and face confidence threshold |
+| `--batch 16` | CLIP batch size |
+| `--categories FILE` | Override category prompts with JSON (`label -> [prompts]`; must include `PERSON`) |
+| `archive --keep LABEL,...` | Extra labels to keep; `PERSON` and `10_Unreadable` are always kept |
+| `archive --journal FILE` | Per-file result journal (moved / would_move / keep / skip_exists / missing_source / error) |
+| `download --force` | Re-download even if cached model files verify |
+| `-q` / `--quiet` | Suppress progress output (`classify` and `archive`; not `check`/`download`/`summary`) |
+
+`classify`, `summary` and `archive` print machine-readable JSON on stdout and
+status lines on stderr.
+
+### GUI workflow for image sort
+
+Open the **Image sort (AI)** tab:
+
+1. **Source folder** — folder with photos to classify (e.g. a PC backup of the
+   phone's `DCIM` / `Pictures`).
+2. **Archive destination** — where non-person photos should go; another drive
+   or SD card is fine. It must differ from the source folder and must not be
+   inside (or contain) the source folder.
+3. **Models folder** — defaults to `~/.zfoldersize/models`; browse to your
+   downloaded models if elsewhere.
+4. **Manifest file** — defaults to `~/.zfoldersize/last-manifest.jsonl`; a
+   matching `.summary.json` and `.journal.jsonl` are written beside it.
+5. Click **Check setup**. Missing packages/models are listed with the exact
+   commands to run. No terminal output is hidden from you; the setup log is in
+   the tab.
+6. Click **1. Classify (no moves)**. The tab shows the category counts/bytes.
+   Review them; the manifest and summary are written to disk.
+7. Click **2. Dry-run archive**. Review how many files *would move*, how many
+   stay (`PERSON` and `10_Unreadable`), how many already exist at the
+   destination, and any missing/error items. Nothing is moved in this step.
+8. If the dry run looks right, click **3. Apply archive…** and confirm. The
+   Apply button stays disabled until a matching dry run finishes, and editing
+   the manifest, source or destination field invalidates that dry run (you must
+   dry-run again). The archive moves files, writes a journal, and refreshes the
+   disk dashboard.
+
+Safety rules built into the GUI and CLI:
+
+- Classify never moves or deletes anything.
+- `PERSON` and `10_Unreadable` are always kept in the source folder.
+- Dry run is mandatory before GUI apply; CLI requires `--apply`.
+- Existing destination files are skipped, not overwritten.
+- Manifest path traversal is rejected; archive moves files only (never deletes).
+- Keep the original backup until you have verified the result. The manifest,
+  summary and journal let you audit exactly what happened.
+
+### Default categories
+
+| Label | Typical content |
+|---|---|
+| `PERSON` | Selfies, portraits, groups, family — detected by YuNet or CLIP top-1; **always kept** |
+| `01_Food` | Food, meals, fruit, drinks, snacks |
+| `02_Animals` | Pets and other animals |
+| `03_Nature_Plants` | Flowers, plants, trees, landscapes, sky |
+| `04_Places` | Buildings, houses, temples, rooms, streets, landmarks |
+| `05_Vehicles` | Cars, motorcycles, bicycles, buses, boats, planes |
+| `06_Objects` | Gadgets, furniture, clothing, tools, household items |
+| `07_Docs_Screens` | Screenshots, documents, receipts, text, chat/social screens, computer screens |
+| `09_Other` | Blurry, miscellaneous or unidentifiable photos |
+| `10_Unreadable` | Cannot be decoded — **always kept** |
+
+The decision rule is deliberately simple and deterministic: face detected →
+`PERSON`; screenshot filename/path → `07_Docs_Screens`; otherwise CLIP top-1.
+Custom prompts can be supplied with `--categories file.json`.
+
+### Models, privacy and limitations
+
+- **New to YuNet / the YouTube tutorial?** Read the beginner guide
+  ([English](docs/YUNET_EXPLAINED.md) · [ภาษาไทย](docs/YUNET_EXPLAINED_TH.md))
+  which explains the video https://www.youtube.com/watch?v=BvaqhwGFj48,
+  what `yunet.onnx` does, why it is widely used and why this project chose it.
+- Models are **not redistributed** in this repository; `imagesort download`
+  fetches them from their upstream publishers and verifies size + SHA-256.
+  See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for licenses:
+  YuNet (OpenCV Zoo) MIT © 2020 Shiqi Yu; CLIP ViT-B/32 quantized ONNX +
+  tokenizer (Xenova/clip-vit-base-patch32, derived from OpenAI CLIP) MIT
+  © 2021 OpenAI.
+- Classification is offline/local; the only network access is the one-time
+  model download. No photos or metadata are uploaded.
+- CLIP zero-shot categorization is approximate. Signboards, documents, odd
+  angles or blurry images can land in the wrong category. Face detection can
+  miss a face at a very small size or unusual angle, and may flag a face on a
+  poster/screen. Review the summary and keep the manifest/journal.
+- This is not a face-recognition or identity system; it is only for personal
+  photo organization. Keep backups and use the dry run before moving files.
+- For Android/ADB workflows: prefer copying photos to a PC backup first, run
+  image sort on the PC, then copy the archive back to the SD card/phone as
+  needed. Do not format cards or use `pm clear` automatically.
 
 ---
 
@@ -85,6 +298,8 @@ py -m zfoldersize apply plan.json
 rem Apply it for real
 py -m zfoldersize apply plan.json --execute
 ```
+
+Image sort commands are listed in [Image sort (AI)](#image-sort-ai--optional).
 
 ### Import a saved plan
 
@@ -143,6 +358,7 @@ Full help:
 ```bat
 py -m zfoldersize --help
 py -m zfoldersize scan --help
+py -m zfoldersize imagesort --help
 ```
 
 ## How to REALLY move / delete
@@ -218,6 +434,13 @@ interchangeable.
 
 **PowerShell** — a reviewable script with the dry-run switch described above.
 
+**Image sort manifest** — JSON Lines, one object per image:
+
+```json
+{"rel": "DCIM/Camera/IMG_001.jpg", "size": 2062272, "label": "PERSON",
+ "reason": "face:1", "face_count": 1, "top3": [["PERSON", 0.312], ["04_Places", 0.221], ["06_Objects", 0.180]]}
+```
+
 ---
 
 ## Safety notes
@@ -228,11 +451,17 @@ interchangeable.
   Enable with `--follow-symlinks` in the CLI.
 - `apply --execute` permanently deletes (`shutil.rmtree` / `os.remove`) and
   moves (`shutil.move`). There is **no undo** — review the dry-run output first.
+- Image sort `archive --apply` permanently moves files (no undo) and never
+  overwrites existing destination files. `PERSON` and `10_Unreadable` always
+  stay in the source folder.
 - Moves to a target on the *same* drive do not free space; the GUI/report call
   this out explicitly.
 - Read-only files (common inside `.git\objects` and backup folders) are
   handled: the tool clears the read-only flag before deleting/moving and
   retries on failure.
+- Never share your model folder or backups as if they were source code; photos
+  and manifests contain personal paths. The optional ONNX weights are ignored
+  by git and are not part of this repository.
 
 ---
 
@@ -243,23 +472,32 @@ zfoldersize/
 ├── main.py                  # launcher
 ├── zfoldersize/
 │   ├── __init__.py
-│   ├── __main__.py          # CLI (gui / scan / apply)
-│   ├── app.py               # tkinter GUI
+│   ├── __main__.py          # CLI (gui / scan / apply / check / imagesort)
+│   ├── app.py               # tkinter GUI (includes Image sort tab)
 │   ├── html_report.py       # self-contained HTML generator
+│   ├── imagesort.py         # optional local ONNX photo sorter (stdlib-safe import)
 │   ├── model.py             # Node, DiskUsage, PlanItem, MoveGroup, Simulation
 │   ├── planner.py           # plan, validation, export, execution
 │   ├── scanner.py           # recursive du engine (threaded-safe)
 │   └── utils.py             # formatting helpers
 ├── tests/
-│   └── test_all.py          # unittest suite (no third-party deps)
+│   ├── test_all.py          # core unittest suite (no third-party deps)
+│   └── test_imagesort.py    # image sort logic/CLI tests (no models/network)
 ├── docs/
 │   ├── GUI_GUIDE.md         # every button/tab, English
 │   └── GUI_GUIDE_TH.md      # every button/tab, Thai
 ├── .github/workflows/
 │   └── tests.yml            # CI on push/PR
-├── requirements.txt         # stdlib only
-├── pyproject.toml           # optional editable install
-└── LICENSE
+├── requirements.txt         # stdlib only (base app)
+├── requirements-imagesort.txt # optional deps for image sort
+├── pyproject.toml           # optional editable install + [imagesort] extra
+├── AI.md                    # AI model credit, date and honest project notes
+├── Soul.MD                  # project principles / safety soul
+├── architech.md             # architecture and data flow
+├── THIRD_PARTY_NOTICES.md   # model/dependency licenses
+├── README.md                # English README
+├── README_TH.md             # Thai README
+└── LICENSE                  # MIT
 ```
 
 ## Tests
@@ -268,75 +506,73 @@ zfoldersize/
 py -m unittest discover -s tests -v
 ```
 
+CI runs the stdlib-only suite on Ubuntu and Windows with Python 3.10/3.12 and
+also checks the minimum Python 3.9 on Windows. No models or network access are
+needed for tests. Image sort has 40 additional unit/CLI tests (61 tests total)
+covering labels, archive dry-run/apply, keep rules, no-overwrite, symlink/path
+traversal, malformed manifests, atomic manifest writing, model download
+verification and CLI exit codes. A manual end-to-end classification test with
+real ONNX models and sample photos was performed in a temporary folder (removed
+afterwards); repeating that check is recommended before moving a large
+collection.
+
 ## Optional install
 
 ```bat
 py -m pip install -e .
 zfoldersize gui
+
+rem With the optional image sorter dependencies:
+py -m pip install -e ".[imagesort]"
+py -m zfoldersize imagesort download
 ```
-
----
-
-## วิธีใช้แบบย่อ (Thai quick start)
-
-```bat
-py main.py
-```
-
-1. เลือกโฟลเดอร์ root แล้วกด **Scan**
-2. คลิกขวาที่โฟลเดอร์ → **Mark for Delete** หรือ **Mark for Move**
-   (ต้องสร้างกลุ่มพร้อม **target** ก่อนสำหรับการย้าย)
-3. ดู **Live disk dashboard** เพื่อเห็นพื้นที่ว่างจริงและพื้นที่หลังแผน
-4. กด `Ctrl+H` เพื่อส่งออก HTML report หรือส่งออก plan เป็น JSON/CSV/PowerShell
-5. การกด mark เป็นเพียงการจำลอง — ไม่มีการลบไฟล์จนกว่าจะรัน plan ด้วย `--execute`
 
 ---
 
 ## AI model & note from the assistant
 
-This project was built with assistance from **Hy4 flash** — provider `opencode-go`,
-model id `hy4-flash` — running inside OpenCode on 2026-12-14.
+**Last updated:** 2026-12-24 (Asia/Bangkok, UTC+7) · **Version:** 1.1.0
 
-### My honest opinion
+- **AI model that made this update:** **DeepSeek V4.1 Flash 1214**
+  (`opencode-go` / `deepseek-v4.1-flash`).
+- **What this update added:** optional local deterministic image sorter
+  (`zfoldersize/imagesort.py`), CLI subcommand `imagesort` (check / download /
+  classify / summary / archive), GUI **Image sort (AI)** tab with setup check,
+  classify, dry-run and apply; optional dependency list; tests; third-party
+  notices; Thai/English docs; `AI.md`, `Soul.MD` and `architech.md`.
+- **Older baseline note (v1.0.0, 2026-12-14):** the original project was built
+  with assistance from **Hy4 flash** (`opencode-go`, model id `hy4-flash`) in
+  OpenCode. That note and the original design still stand; the image sorter is
+  an additive optional feature and the base app remains stdlib-only.
 
-**What I like**
+### Honest opinion about this repository / project
 
-- The separation is clean: `scanner.py` only measures, `planner.py` only plans,
-  `html_report.py` only renders, and `app.py` only presents. That makes each part
-  easy to test and safe to change.
-- Marking is simulation by default. A user has to export or explicitly click
-  **Apply now…** twice before anything is deleted or moved. For a tool that
-  touches real files, that is the right default.
-- The preflight/dry-run check catches the everyday failure modes: missing
-  sources, unwritable targets, locked files, and "the destination already
-  exists" cases. MERGE mode solves the latter without destroying extra files.
-- Standard library only. No `pip install`, no virtualenv, no dependency
-  headaches — important for a utility people may run on a work PC.
+**What I like:** the separation is clean and practical. `scanner.py` only
+measures, `planner.py` only plans, `html_report.py` only renders, `imagesort.py`
+only classifies/archives photos, and `app.py` presents everything. Safety is a
+first-class default: marking is a simulation, preflight is read-only, moves
+need a group + target, image sort keeps `PERSON` and unreadable files in place,
+dry-run comes before apply, existing files are never overwritten, and manifests
+/ journals make every operation auditable. Keeping the base app dependency-free
+is a real advantage for a utility people may run on a work PC.
 
-**Honest limitations**
+**Honest limitations:** sizes are logical and hard links/sparse/compressed files
+can differ from Windows Explorer; `apply --execute` and image sort `--apply`
+have no undo/recycle bin; preflight samples at most 5,000 items per folder; the
+tkinter GUI is functional rather than visually polished; CLIP zero-shot
+classification is approximate and can confuse signs, documents, posters and
+odd angles; face detection can miss tiny/profile faces or flag a poster. The
+image sorter's extra packages and ~156 MB (~149 MiB) of models are a deliberate opt-in —
+not part of the zero-dependency core.
 
-- Sizes are logical file sizes. Hard links can be counted more than once, and
-  sparse/compressed files will not match what Windows Explorer reports.
-- The preflight probes up to 5,000 items per folder, then reports a note. A
-  very large tree is sampled, not exhaustively checked for locks.
-- tkinter is functional rather than beautiful, and the tree uses lazy loading,
-  so re-sorting rebuilds the visible rows.
-- Applying a plan is permanent — there is no undo or recycle-bin step. The
-  dry run is the safety net, not the apply itself.
+**What I would add next:** a Windows recycle-bin option for deletes, optional
+hash-based MERGE diff, saved scan snapshots to compare growth over time, and an
+image-sort report HTML with per-category thumbnails/review UI. For a tool that
+touches real files, the dry-run-first philosophy is the right one.
 
-**What I would add next**
-
-1. A recycle-bin option on Windows instead of permanent deletion.
-2. A saved "scan snapshot" (JSON) so reports can be compared across time to
-   show what grew.
-3. Hash-based diff for MERGE mode, optional for small files, to catch changes
-   that size+mtime misses.
-4. A small settings file for default target groups and refresh interval.
-
-I would use this tool myself for the boring but important job of finding out
-why a drive is full — especially the HTML report, which is easy to hand to
-someone else.
+Full model note and opinion: [AI.md](AI.md).
 
 ---
 
-License: MIT. See [LICENSE](LICENSE).
+License: MIT. See [LICENSE](LICENSE). Third-party model/dependency notices:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

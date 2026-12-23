@@ -12,3 +12,20 @@ venv/
 *.ps1
 .DS_Store
 Thumbs.db
+
+# optional image sorter: models and generated outputs (never commit these)
+models/
+*.onnx
+*.onnx_data
+*.part
+tokenizer.json
+vocab.json
+merges.txt
+*.jsonl
+*manifest*.json
+*summary*.json
+*journal*.jsonl
+*.local.json
+.zfoldersize/
+.env
+.env.*

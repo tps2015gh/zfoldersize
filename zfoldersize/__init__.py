@@ -4,11 +4,12 @@ The package is intentionally dependency-free: it uses only Python's standard
 library (tkinter for the GUI).
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 __all__ = [
     "model",
     "scanner",
     "planner",
     "html_report",
+    "imagesort",
     "app",
 ]

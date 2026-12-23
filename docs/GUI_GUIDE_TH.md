@@ -1,5 +1,8 @@
 # คู่มือ GUI ของ zfoldersize (ปุ่มทุกปุ่ม)
 
+**เวอร์ชัน:** 1.1.0 · **อัปเดตล่าสุด:** 2026-12-24 (เวลาไทย UTC+7)  
+อัปเดต v1.1.0 โดย **DeepSeek V4.1 Flash 1214** (`opencode-go` / `deepseek-v4.1-flash`); baseline v1.0.0 โดย Hy4 flash (`opencode-go` / `hy4-flash`)
+
 เอกสารนี้อธิบายทุกปุ่มและทุกแท็บในโปรแกรม
 ดู [ฉบับภาษาอังกฤษ](GUI_GUIDE.md) ได้เช่นกัน
 
@@ -13,6 +16,7 @@
 - [แท็บ 3 — Move groups](#แท็บ-3--move-groups)
 - [แท็บ 4 — Live disk dashboard](#แท็บ-4--live-disk-dashboard)
 - [แท็บ 5 — Report](#แท็บ-5--report)
+- [แท็บ 6 — Image sort (AI)](#แท็บ-6--image-sort-ai)
 - [แถบสถานะ](#แถบสถานะ)
 - [ปุ่มลัด](#ปุ่มลัด)
 - [วิธีใช้งานทั่วไป](#วิธีใช้งานทั่วไป)
@@ -30,7 +34,7 @@
 ├──────────────────────────────────────────────────────────┤
 │ ตารางโฟลเดอร์ (เรียงคอลัมน์ได้ ขยายย่อยได้)              │
 ├──────────────────────────────────────────────────────────┤
-│ Plan │ Check / dry run │ Move groups │ Dashboard │ Report│
+│ Plan │ Check / dry run │ Move groups │ Dashboard │ Report │ Image sort (AI)│
 ├──────────────────────────────────────────────────────────┤
 │ ข้อความสถานะ                        [แถบความคืบหน้า]    │
 └──────────────────────────────────────────────────────────┘
@@ -73,7 +77,7 @@
 | รายการ | ทำอะไร |
 |---|---|
 | **How to use** | คำแนะนำสั้น ๆ ในโปรแกรม |
-| **About zfoldersize v1.0.0** | เวอร์ชันและข้อมูล dependency |
+| **About zfoldersize v1.1.0** | เวอร์ชันและข้อมูล dependency (ตัวหลัก stdlib-only; image sort ต้องลง extras/โมเดลเพิ่ม) |
 
 ---
 
@@ -227,6 +231,37 @@
 
 ---
 
+## แท็บ 6 — Image sort (AI)
+
+ตัวแยกประเภทรูปถ่ายในเครื่องแบบ deterministic (YuNet ตรวจใบหน้า + CLIP ViT-B/32
+quantized zero-shot) ทำงานออฟไลน์บน CPU หลังลงแพ็กเกจออปชันและโมเดล ~156 MB (~149 MiB)
+ไม่มีข้อความ/เสียงจากโมเดล — มือใหม่ดู [YuNet + วิดีโอ YouTube (ไทย)](YUNET_EXPLAINED_TH.md)
+หรือ [English](YUNET_EXPLAINED.md)
+
+| ปุ่ม/ช่อง | ทำอะไร |
+|---|---|
+| **Source folder** | โฟลเดอร์รูปที่จะจำแนก พิมพ์/วาง path หรือกด **Browse…** (เช่น สำเนา backup จากมือถือ `DCIM`/`Pictures`) |
+| **Archive destination** | ปลายทางของรูปที่ไม่ใช่คน: `<destination>/<หมวด>/<path เดิม>` ต้องไม่ใช่โฟลเดอร์เดียวกับ source, ต้องไม่อยู่ข้างใน source และไม่เป็นโฟลเดอร์แม่ของ source (คนละ drive/SD card ได้) |
+| **Models folder** | โฟลเดอร์โมเดล ONNX ค่าเริ่มต้น `~/.zfoldersize/models` (หรือ env `ZFOLDERSIZE_MODELS`) |
+| **Manifest file** | ไฟล์ manifest JSONL ค่าเริ่มต้น `~/.zfoldersize/last-manifest.jsonl` พร้อมเขียน `.summary.json` และ `.journal.jsonl` ข้าง ๆ |
+| **Check setup** | ตรวจแพ็กเกจออปชันและไฟล์โมเดล (ขนาด) ถ้าขาดจะแสดงคำสั่งใน log (`pip install -r requirements-imagesort.txt`, `py -m zfoldersize imagesort download`) |
+| **1. Classify (no moves)** | รัน YuNet + CLIP ใน background thread กับ `.jpg .jpeg .png .webp` (ข้ามโฟลเดอร์ cache) เขียน manifest + summary และแสดงจำนวน/ขนาดต่อหมวด **ไม่ย้ายไฟล์** |
+| **2. Dry-run archive** | อ่าน manifest แล้วรายงานว่าจะย้ายกี่ไฟล์, เก็บไว้กี่ไฟล์ (`PERSON`/`10_Unreadable`), มีไฟล์เดิมที่ปลายทางกี่ไฟล์, missing/error เท่าไร **ไม่ย้ายไฟล์** dry run ที่ตรงกันจะทำให้ปุ่ม Apply ใช้งานได้; ถ้าแก้ช่อง source/destination/manifest ปุ่มจะถูกปิดและต้อง dry run ใหม่ |
+| **3. Apply archive…** | ปิดไว้จนกว่าจะมี dry run ที่ตรงกับ manifest (hash เนื้อหาเดียวกัน), source และ destination ถามยืนยันก่อนแล้วจึงย้ายรูปที่ไม่ถูกเก็บโดยไม่เขียนทับไฟล์เดิม เขียน journal ต่อไฟล์ และรีเฟรช disk dashboard; รูป `PERSON` และที่อ่านไม่ได้อยู่ต้นทางเสมอ |
+| **สถานะ/progress bar** | ขั้นตอนปัจจุบัน จำนวน `done/total` และสรุปผลล่าสุด |
+| **Log area** | ผลตรวจ setup, จำนวนต่อหมวด, สรุป dry-run/apply, error และ path ของ journal |
+
+### กฎความปลอดภัยของ image sort ใน GUI
+
+- Classify อ่านรูปอย่างเดียว เขียนแค่ manifest/summary แบบ atomic (ถ้ารันล้มเหลวไฟล์เดิมไม่เสียหาย)
+- ไม่เขียนทับไฟล์ปลายทาง ไฟล์ที่มีอยู่จะนับเป็น skipped; การย้ายใช้ hard-link + unlink หรือ exclusive-create copy
+- manifest ที่มี path absolute, `..`, symlink/junction ออกจาก source/destination หรือไม่มี/มี `size` ไม่ถูกต้อง จะถูกปฏิเสธเป็น error
+- ปุ่ม **Apply archive…** จะปิดจนกว่าจะมี dry run ที่ตรงกัน และถ้าแก้ source/dest/manifest จะปิดอีกครั้งและต้อง dry run ใหม่
+- Apply เป็นการย้ายถาวร (ไม่มี undo) — ดู dry run ก่อนและเก็บ backup ต้นฉบับจนกว่าจะตรวจผลเสร็จ
+- ตัวหลักยังใช้งานได้โดยไม่ต้องมีแพ็กเกจ/โมเดลออปชันนี้
+
+---
+
 ## แถบสถานะ
 
 - ด้านซ้าย: ข้อความสถานะ (progress การสแกน การทำงาน การนำเข้า ฯลฯ)
@@ -270,3 +305,15 @@
 2. ระบบทำ dry run ให้อัตโนมัติ
 3. **Remove problem items** (หรือ **Remove missing sources**)
 4. รัน dry run อีกครั้ง แล้ว **Apply now…**
+
+### จ. แยกรูปคนออกจากรูปเก่า
+1. ติดตั้งส่วนออปชันและโมเดลครั้งเดียว:
+   `py -m pip install -r requirements-imagesort.txt` แล้ว
+   `py -m zfoldersize imagesort download`
+2. เปิดแท็บ **Image sort (AI)** เลือก source (สำเนารูปจากมือถือบน PC),
+   archive destination (คนละ drive/SD card) และ models folder
+3. กด **Check setup** แล้วทำตามคำสั่งที่แสดงถ้าขาดแพ็กเกจ/โมเดล
+4. กด **1. Classify (no moves)** → ตรวจจำนวนต่อหมวดใน log
+5. กด **2. Dry-run archive** → ตรวจจำนวน would-move / stay / existing / error
+6. กด **3. Apply archive…** → ยืนยัน รูปที่ไม่ใช่คนจะย้ายไป
+   `<destination>/<หมวด>/...`; รูป `PERSON` และที่อ่านไม่ได้จะอยู่ต้นทาง
