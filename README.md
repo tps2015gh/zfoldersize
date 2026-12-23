@@ -508,7 +508,7 @@ py -m unittest discover -s tests -v
 
 CI runs the stdlib-only suite on Ubuntu and Windows with Python 3.10/3.12 and
 also checks the minimum Python 3.9 on Windows. No models or network access are
-needed for tests. Image sort has 40 additional unit/CLI tests (61 tests total)
+needed for tests. Image sort has 42 additional unit/CLI tests (63 tests total)
 covering labels, archive dry-run/apply, keep rules, no-overwrite, symlink/path
 traversal, malformed manifests, atomic manifest writing, model download
 verification and CLI exit codes. A manual end-to-end classification test with

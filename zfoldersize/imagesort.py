@@ -787,6 +787,10 @@ def _safe_relative(rel) -> bool:
     parts = rel.replace("\\", "/").split("/")
     if not parts or any(part in ("", ".", "..") for part in parts):
         return False
+    # Reject ':' everywhere: prevents Windows drive paths and NTFS ADS names
+    # such as "a.jpg:stream" that could bypass the destination existence check.
+    if any(":" in part or any(ord(ch) < 32 for ch in part) for part in parts):
+        return False
     return True
 
 
@@ -845,18 +849,21 @@ def _safe_move_no_overwrite(src: Path, dst: Path, expected_size: int) -> bool:
                 pass
             raise
         return True
+    created = False
     try:
-        dest_handle = open(dst, "xb")  # exclusive create: fails if dst appeared
-    except FileExistsError:
-        return False
-    try:
-        with open(src, "rb") as source_handle, dest_handle:
-            shutil.copyfileobj(source_handle, dest_handle, 1024 * 1024)
-            dest_handle.flush()
+        with open(src, "rb") as source_handle:
             try:
-                os.fsync(dest_handle.fileno())
-            except OSError:
-                pass
+                dest_handle = open(dst, "xb")  # exclusive create: fails if dst appeared
+            except FileExistsError:
+                return False
+            created = True
+            with dest_handle:
+                shutil.copyfileobj(source_handle, dest_handle, 1024 * 1024)
+                dest_handle.flush()
+                try:
+                    os.fsync(dest_handle.fileno())
+                except OSError:
+                    pass
         try:
             shutil.copystat(str(src), str(dst))
         except OSError:
@@ -866,10 +873,11 @@ def _safe_move_no_overwrite(src: Path, dst: Path, expected_size: int) -> bool:
         _unlink_with_readonly_retry(src)
         return True
     except Exception:
-        try:
-            os.unlink(str(dst))
-        except OSError:
-            pass
+        if created:
+            try:
+                os.unlink(str(dst))
+            except OSError:
+                pass
         raise
 
 

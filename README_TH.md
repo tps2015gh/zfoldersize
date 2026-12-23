@@ -469,7 +469,7 @@ py -m unittest discover -s tests -v
 
 CI รันชุด stdlib-only บน Ubuntu และ Windows กับ Python 3.10/3.12 และตรวจ Python 3.9
 ขั้นต่ำบน Windows ด้วย ไม่ต้องใช้โมเดลหรือเน็ตในเทสต์
-image sort มีเทสต์เพิ่ม 40 รายการ (รวมทั้งหมด 61 เทสต์) ครอบคลุมกฎป้าย,
+image sort มีเทสต์เพิ่ม 42 รายการ (รวมทั้งหมด 63 เทสต์) ครอบคลุมกฎป้าย,
 archive dry-run/apply, กฎการเก็บ, ไม่ overwrite, symlink/path traversal,
 manifest ผิดรูปแบบ, การเขียน manifest แบบ atomic, การตรวจดาวน์โหลดโมเดล
 และ exit code ของ CLI แนะนำให้ทดสอบ classify แบบ end-to-end ด้วยโมเดล ONNX จริง

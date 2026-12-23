@@ -545,6 +545,7 @@ class FolderSizeApp(tk.Tk):
         self.tree.bind("<Double-1>", self._on_double_click)
         self.tree.bind("<Delete>", lambda _e: self.unmark())
         self.groups_list.bind("<<ListboxSelect>>", lambda _e: self.use_selected_group())
+        self.notebook.bind("<<NotebookTabChanged>>", self._imagesort_tab_changed)
         self.bind("<F5>", lambda _e: self.start_scan())
         self.bind("<Control-h>", lambda _e: self.export_html())
         self.bind("<Control-s>", lambda _e: self.export_plan_json())
@@ -1811,7 +1812,7 @@ class FolderSizeApp(tk.Tk):
         )
 
     def _imagesort_apply_ready(self) -> bool:
-        """Apply is enabled only when fields still match the last dry run."""
+        """Apply is enabled only when paths and manifest content match the last dry run."""
         last = self.imagesort_last_dryrun
         if not isinstance(last, dict) or not last.get("key"):
             return False
@@ -1820,19 +1821,25 @@ class FolderSizeApp(tk.Tk):
         dest = self.imagesort_dest_var.get().strip()
         if not (manifest and source and dest):
             return False
-        expected = (
-            os.path.normcase(os.path.abspath(os.path.expanduser(manifest))),
-            os.path.normcase(os.path.abspath(os.path.expanduser(source))),
-            os.path.normcase(os.path.abspath(os.path.expanduser(dest))),
-        )
-        stored = (
-            os.path.normcase(last.get("manifest", "")),
-            os.path.normcase(last.get("source", "")),
-            os.path.normcase(last.get("dest", "")),
-        )
-        return expected == stored
+        manifest = os.path.abspath(os.path.expanduser(manifest))
+        source = os.path.abspath(os.path.expanduser(source))
+        dest = os.path.abspath(os.path.expanduser(dest))
+        try:
+            return self._imagesort_key(manifest, source, dest) == last.get("key")
+        except OSError:
+            return False
 
     def _imagesort_fields_changed(self, *_args) -> None:
+        if getattr(self, "imagesorting", False) or not hasattr(self, "is_apply_btn"):
+            return
+        if not self._imagesort_apply_ready():
+            self.imagesort_last_dryrun = None
+        self.is_apply_btn.configure(
+            state="normal" if self._imagesort_apply_ready() else "disabled"
+        )
+
+    def _imagesort_tab_changed(self, *_args) -> None:
+        """Recheck manifest hash/fields whenever the user returns to the tab."""
         if getattr(self, "imagesorting", False) or not hasattr(self, "is_apply_btn"):
             return
         if not self._imagesort_apply_ready():

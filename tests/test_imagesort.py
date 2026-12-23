@@ -377,6 +377,22 @@ class ArchiveTests(unittest.TestCase):
             with self.assertRaises(im.ImageSortError):
                 im.archive_images(manifest, src, root)  # contains source
 
+    def test_colon_alternate_data_stream_path_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "src"
+            src.mkdir()
+            (src / "a.jpg").write_bytes(b"data")
+            manifest = make_manifest(root / "m.jsonl", [
+                {"rel": "a.jpg:evil", "size": 4, "label": "04_Places"},
+            ])
+            dest = root / "dest"
+            res = im.archive_images(manifest, src, dest, apply=True)
+            self.assertEqual(res["counts"]["error"], 1)
+            self.assertEqual(res["counts"]["move"], 0)
+            self.assertTrue((src / "a.jpg").is_file())
+            self.assertFalse(dest.exists())
+
     def test_dangling_destination_symlink_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -441,6 +457,16 @@ class MoveHelperTests(unittest.TestCase):
                 self.assertFalse(im._safe_move_no_overwrite(src, dst, 3))
             self.assertEqual(dst.read_bytes(), b"old")
             self.assertEqual(src.read_bytes(), b"new")
+
+    def test_safe_move_fallback_missing_source_creates_no_destination(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "missing.jpg"
+            dst = root / "dest" / "b.jpg"
+            with mock.patch.object(im.os, "link", side_effect=OSError("xdev")):
+                with self.assertRaises(FileNotFoundError):
+                    im._safe_move_no_overwrite(src, dst, 3)
+            self.assertFalse(dst.exists())
 
 
 class CategoriesTests(unittest.TestCase):
